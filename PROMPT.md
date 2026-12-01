@@ -50,6 +50,10 @@ Windows command:
 
 Do not run a command when the operating-system permission is missing.
 
+Add `--host-inventory` only when the operator explicitly approves local host inventory.
+
+Use an unprivileged account. See [the inventory limits](docs/operations.md#opt-in-local-host-inventory).
+
 ## FIX MODE
 
 Source changes need separate operator approval.

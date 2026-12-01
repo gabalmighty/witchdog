@@ -32,18 +32,22 @@ def small(path):
     except OSError:
         return None
 
-def developer_guard_module():
+def trusted_module(name):
     """Load only the trusted Witch Dog module, never a file in the target repo."""
-    path = Path(__file__).resolve().with_name("developer_guard.py")
-    spec = importlib.util.spec_from_file_location("_witchdog_developer_guard", path)
+    path = Path(__file__).resolve().with_name(name + ".py")
+    spec = importlib.util.spec_from_file_location("_witchdog_" + name, path)
     if spec is None or spec.loader is None:
-        raise ValueError("Developer malware guard unavailable")
+        raise ValueError("Trusted Witch Dog module unavailable")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-def host():
+def developer_guard_module():
+    return trusted_module("developer_guard")
+
+
+def host(include_inventory=False):
     system = platform.system()
     hints = []
     if os.getenv("WSL_DISTRO_NAME") or "microsoft" in platform.release().lower():
@@ -67,7 +71,7 @@ def host():
             "status": "UNKNOWN", "artifact_names": [], "paths_checked": 0,
             "note": "Developer loader filename checks were unavailable",
         }
-    return {
+    metadata = {
         "evidence_class": "HOST_OBSERVED", "system": system,
         "release": safe(platform.release(), 70), "architecture": safe(platform.machine(), 50),
         "signals_not_proof": hints,
@@ -76,6 +80,13 @@ def host():
         "remote_hosts": "NOT_INSPECTED",
         "developer_loader_artifacts": malware_artifacts,
     }
+    if include_inventory:
+        inventory = trusted_module("host_inventory").collect(system)
+        metadata["inventory"] = inventory
+        service_row = next((row for row in inventory["checks"]
+                            if row["area"] == "Windows services"), {})
+        metadata["running_services"] = service_row.get("evidence_class", "UNKNOWN")
+    return metadata
 
 def discover(root, max_repos=25, depth_limit=4):
     if root.is_symlink() or not root.is_dir() or root == Path(root.anchor):
@@ -110,10 +121,10 @@ def tracked(repo):
     except (OSError, subprocess.TimeoutExpired):
         return None
 
-def finding(items, code, status, evidence, why):
+def finding(items, code, status, evidence, why, evidence_class="SOURCE_DECLARED"):
     if len(items) < 120:
         items.append({"control": code, "status": status, "evidence": safe(evidence),
-                      "reason": safe(why, 300), "evidence_class": "SOURCE_DECLARED"})
+                      "reason": safe(why, 300), "evidence_class": evidence_class})
 
 def inspect(repo, root):
     files = tracked(repo)
@@ -205,9 +216,10 @@ def inspect(repo, root):
         finding(out, "M00", "UNKNOWN", "developer malware patterns",
                 "Developer guard unavailable; no malware-clearance claim")
     finding(out, "A03", "UNKNOWN", "source vs deployed runtime",
-            "No authenticated deployed-image/commit/digest evidence was collected")
+            "No authenticated deployed-image/commit/digest evidence was collected", evidence_class="UNKNOWN")
     finding(out, "A02", "UNKNOWN", "listeners and network reachability",
-            "Live service and network probes are not part of this baseline scanner")
+             "Source review does not establish local binds or deployed network reachability",
+             evidence_class="UNKNOWN")
     return {"repo": safe(repo.relative_to(root)), "tracked_count": len(files),
             "evidence_class": "SOURCE_DECLARED", "findings": out,
             "developer_guard": {
@@ -223,30 +235,54 @@ def report_md(doc):
              "> PRIVATE LOCAL REPORT. Do not publish client information in public Witch Dog issues.", "",
              "UTC: " + doc["timestamp_utc"], "",
              "Host: " + safe(doc["host"]["system"]) + " / " + safe(doc["host"]["release"]), "",
-             "Running services, guest VMs and remote assets: **NOT INSPECTED**.",
              "Known home loader artifacts: " +
              safe(doc["host"].get("developer_loader_artifacts", {}).get("status", "UNKNOWN")),
              ""]
+    inventory = doc["host"].get("inventory")
+    if inventory is None:
+        lines.extend(["Local host inventory: **NOT INSPECTED**.", ""])
+    else:
+        lines.extend(["## Local host inventory", "", "Scope: current local host.", "",
+                      "Inventory status: **" + inventory["status"] + "**.", ""])
+        if "reason" in inventory:
+            lines.extend([safe(inventory["reason"]), ""])
+        for row in inventory["checks"]:
+            if row["status"] == "UNKNOWN":
+                result = safe(row["reason"])
+            else:
+                result = "`" + safe(json.dumps(row["metadata"]), 8000) + "`"
+            lines.extend(["- **" + safe(row["area"]) + "** (" + safe(row["controls"]) + "): " +
+                          row["evidence_class"] + ". `" + safe(row["source"]) + "`. " + result,
+                          "  - Limit: " + safe(row["limit"])])
+        lines.append("")
+    lines.extend(["## Deployed runtime", "",
+                  "**UNKNOWN**: No authenticated evidence of a deployed artifact was collected.",
+                  "Guest virtual machines, containers, clusters and remote assets were not queried.",
+                  ""])
     for gap in doc["coverage_gaps"]:
         lines.append("- Coverage gap: " + safe(gap))
     for repo in doc["repos"]:
         lines.extend(["", "## " + repo["repo"], "",
-                      "| Control | Status | Evidence | Explanation |", "|---|---|---|---|"])
+                      "| Control | Status | Evidence class | Evidence | Explanation |",
+                      "|---|---|---|---|---|"])
         for gap in repo.get("developer_guard", {}).get("coverage_gaps", []):
             lines.append("- Developer guard coverage gap: " + safe(gap))
         for item in repo["findings"]:
             lines.append("| " + item["control"] + " | " + item["status"] + " | " +
-                         item["evidence"] + " | " + item["reason"] + " |")
+                         item["evidence_class"] + " | " + item["evidence"] + " | " +
+                         item["reason"] + " |")
     lines += ["", "PASS covers only the narrow listed rule. Missing live evidence remains UNKNOWN.",
               "No secrets were intentionally read. No host configurations were changed.", ""]
     return "\n".join(lines)
 
-def scan(root, output, max_repos):
+def scan(root, output, max_repos, include_inventory=False):
     root = root.expanduser().resolve(strict=True)
     repos, gaps = discover(root, max_repos=max_repos)
     data = {"schema_version": 1, "version": VERSION,
             "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            "scope": safe(root.name), "host": host(), "repos": [],
+            "scope": safe(root.name), "host": host(include_inventory), "repos": [],
+            "deployed_runtime": {"status": "UNKNOWN", "evidence_class": "UNKNOWN",
+                                 "reason": "No authenticated deployed artifact evidence"},
             "coverage_gaps": gaps, "action": "READ_ONLY"}
     if not repos:
         data["coverage_gaps"].append("No git roots found in authorized scan scope")
@@ -265,10 +301,12 @@ def main():
     p = argparse.ArgumentParser(description="Read-only, bounded Witch Dog host/source inventory")
     p.add_argument("--version", action="version", version=VERSION)
     sub = p.add_subparsers(dest="action", required=True)
-    s = sub.add_parser("scan")
+    s = sub.add_parser("scan", allow_abbrev=False)
     s.add_argument("--root", type=Path, required=True)
     s.add_argument("--output", type=Path, required=True)
     s.add_argument("--max-repos", type=int, default=25)
+    s.add_argument("--host-inventory", action="store_true",
+                   help="Opt in to read-only inventory of this approved local host")
     v = sub.add_parser("preflight", help="No VM is created")
     v.add_argument("--backend", choices=("hyperv", "libvirt"), required=True)
     args = p.parse_args()
@@ -280,7 +318,7 @@ def main():
     if not 1 <= args.max_repos <= 250:
         p.error("--max-repos must be between 1 and 250")
     try:
-        return scan(args.root, args.output, args.max_repos)
+        return scan(args.root, args.output, args.max_repos, args.host_inventory)
     except (OSError, ValueError) as exc:
         print("Witch Dog HOLD: " + safe(exc), file=sys.stderr)
         return 2
