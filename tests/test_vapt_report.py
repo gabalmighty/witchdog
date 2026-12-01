@@ -138,5 +138,43 @@ class ReportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 reporter.produce(path, out)
 
+    def test_prior_critical_remains_open_after_clean_status_matrix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            scope_file = Path(tmp) / "scope.json"
+            scope_file.write_text(json.dumps(sample_scope()))
+            out = Path(tmp) / "out"
+            manifest = vapt.create_plan(scope_file, out)
+            digest = manifest["scope_sha256"]
+            vapt.write_private(out, "prior-open-findings.json", json.dumps({
+                "schema_version": 1, "engagement_id": manifest["engagement_id"], "scope_sha256": digest,
+                "open_findings": [{"id": "F-123", "severity": "CRITICAL"}],
+            }))
+            vapt.write_private(out, "authz-status-matrix.json", json.dumps({
+                "source_scope_sha256": digest, "status": "COMPLETED_WITH_EXPECTED_STATUSES", "results": [],
+            }))
+            result = reporter.produce(scope_file, out)
+            self.assertEqual(result["prior_open_findings"], [
+                {"id": "F-123", "severity": "CRITICAL", "status": "OPEN_PENDING_INDEPENDENT_RETEST"},
+            ])
+            self.assertEqual(result["assurance"], "SCOPED_VAPT_PARTIAL")
+            self.assertIn("F-123 (CRITICAL)", (out / "vapt-assessment.md").read_text("utf-8"))
+
+    def test_rejects_foreign_scope_duplicates_and_embedded_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            register = Path(tmp) / "prior-open-findings.json"
+            entry = {"id": "F-42", "severity": "HIGH"}
+            for scope_hash, rows in [
+                ("foreign", [entry]), ("current", [entry, entry]),
+                ("current", [{**entry, "details": "PRIVATE_BODY_DO_NOT_READ"}]),
+                ("current", [{**entry, "status": "CLOSED"}]),
+            ]:
+                with self.subTest(rows=rows, scope_hash=scope_hash):
+                    register.write_text(json.dumps({
+                        "schema_version": 1, "engagement_id": "fixture", "scope_sha256": scope_hash,
+                        "open_findings": rows,
+                    }), "utf-8")
+                    with self.assertRaises(ValueError):
+                        reporter.carry_forward(register, "fixture", "current")
+
 if __name__ == "__main__":
     unittest.main()
