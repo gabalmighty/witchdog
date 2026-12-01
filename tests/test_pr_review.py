@@ -142,6 +142,38 @@ class ReviewTests(unittest.TestCase):
         self.assertTrue(coverage["packet_truncated"])
         self.assertLessEqual(len(packet), 6000)
 
+    def test_binary_and_truncated_hunks_are_unreviewed(self):
+        diff = ("diff --git a/file.bin b/file.bin\n"
+                "GIT binary patch\nliteral 4\nSYNTHETIC_BINARY_MARKER\n\n"
+                "diff --git a/a.txt b/a.txt\n@@ -0,0 +1,2 @@\n+safe\n")
+        _, packet, coverage = review.inspect_diff(diff, limit=6000)
+        self.assertEqual(coverage["binary_paths_not_reviewed"], 1)
+        self.assertTrue(coverage["malformed_or_unsupported_diff"])
+        self.assertEqual(coverage["added_lines_inspected"], 1)
+        self.assertNotIn("SYNTHETIC_BINARY_MARKER", packet)
+
+    def test_sensitive_context_and_hunk_label_do_not_enter_packet(self):
+        diff = ("diff --git a/.env b/.env\n@@ -1,1 +1,2 @@ PRIVATE_HUNK_LABEL\n"
+                " PRIVATE_CONTEXT_VALUE\n+++ literal addition\n")
+        _, packet, coverage = review.inspect_diff(diff, limit=6000)
+        self.assertFalse(coverage["malformed_or_unsupported_diff"])
+        self.assertEqual(coverage["added_lines_inspected"], 1)
+        self.assertNotIn("PRIVATE_CONTEXT_VALUE", packet)
+        self.assertNotIn("PRIVATE_HUNK_LABEL", packet)
+        self.assertNotIn("literal addition", packet)
+
+    @unittest.skipUnless(shutil.which("git"), "Git executable required")
+    def test_binary_commit_produces_partial_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo, _, base = repo_fixture(temp)
+            (repo / "fixture.bin").write_bytes(b"\x00\xff\x01\x02")
+            git(repo, "add", "fixture.bin")
+            git(repo, "commit", "-qm", "binary fixture")
+            head = git(repo, "rev-parse", "HEAD")
+            doc = review.inspect(repo, base, head, Path(temp) / "report", policy_dir=ROOT)
+            self.assertEqual(doc["status"], "PARTIAL")
+            self.assertEqual(doc["coverage"]["binary_paths_not_reviewed"], 1)
+
     def test_checklist_fallback_is_explicit(self):
         with tempfile.TemporaryDirectory() as temp:
             with mock.patch.object(policy, "download",
