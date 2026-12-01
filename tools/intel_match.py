@@ -29,7 +29,7 @@ def unique_object(pairs):
 
 
 def load(path: Path) -> tuple[dict, str]:
-    if not stat.S_ISREG(path.lstat().st_mode):
+    if path.anchor.startswith(("//", "\\\\")) or not stat.S_ISREG(path.lstat().st_mode):
         raise ValueError("Expected a regular local file")
     with path.open("rb") as stream:
         raw = stream.read(MAX_BYTES + 1)
@@ -92,14 +92,22 @@ def correlate(report: Path, feed: Path) -> dict:
             raise ValueError("Expected SOURCE_DECLARED dependency evidence")
         advisory = field(row, "advisory_id", 100)
         component = {k: field(row, k, n) for k, n in (
-            ("ecosystem", 40), ("package", 240), ("version", 120), ("dependency_path", 600)
+            ("repo", 200), ("lockfile", 600), ("lockfile_locator", 600),
+            ("ecosystem", 40), ("package", 240), ("version", 120)
         )}
+        path = row.get("dependency_path")
+        if (not isinstance(path, list) or not 1 <= len(path) <= 24
+                or any(not isinstance(part, str) or not 1 <= len(part) <= 600
+                       or not part.isprintable() for part in path)):
+            raise ValueError("Invalid dependency path")
+        component["dependency_path"] = path
         aliases = row.get("aliases", [])
         if (not isinstance(aliases, list) or len(aliases) > 24 or
                 any(not isinstance(a, str) or not 1 <= len(a) <= 100 or not a.isprintable() for a in aliases)):
             raise ValueError("Invalid advisory aliases")
         for cve in sorted({advisory, *aliases} & index.keys()):
-            key = (cve, *component.values())
+            key = (cve, *(tuple(value) if isinstance(value, list) else value
+                         for value in component.values()))
             if key in matched:
                 continue
             if len(matched) >= MAX_MATCHES:
@@ -115,7 +123,8 @@ def correlate(report: Path, feed: Path) -> dict:
     return {
         "schema_version": 1, "advisory_report_sha256": source_hash,
         "intel_snapshot_sha256": public_hash, "upstream_status": status,
-        "status": "PARTIAL" if capped else "CORRELATED_INPUTS_ONLY",
+        "status": ("PARTIAL" if capped or status in {"PARTIAL", "STALE", "UNKNOWN", "HOLD"}
+                   else "CORRELATED_INPUTS_ONLY"),
         "matches": [matched[key] for key in sorted(matched)],
         "limits": "Exact CVE matches only; no package-name inference or running-artifact verification.",
     }
@@ -128,6 +137,8 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True, help="New JSON file in operator-controlled private storage")
     args = parser.parse_args(argv)
     try:
+        if args.output.anchor.startswith(("//", "\\\\")):
+            raise ValueError("Expected a local output path")
         result = correlate(args.dependency_report, args.intel)
         with os.fdopen(os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
                        "w", encoding="utf-8") as stream:

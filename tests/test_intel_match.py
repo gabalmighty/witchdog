@@ -31,8 +31,9 @@ class CorrelationTests(unittest.TestCase):
     @staticmethod
     def component(advisory_id, version, **extra):
         return {"advisory_id": advisory_id, "package": "example", "version": version,
-                "ecosystem": "npm", "dependency_path": "node_modules/example",
-                "evidence_class": "SOURCE_DECLARED", **extra}
+                "ecosystem": "npm", "dependency_path": ["package-lock.json", "node_modules/example"],
+                "lockfile": "package-lock.json", "lockfile_locator": "node_modules/example",
+                "repo": "fixture-repo", "evidence_class": "SOURCE_DECLARED", **extra}
 
     def test_matches_exact_alias_and_preserves_due_date(self):
         self.findings([self.component("TEST-1", "1.0.0", aliases=["CVE-2099-1234"])] * 2)
@@ -43,6 +44,13 @@ class CorrelationTests(unittest.TestCase):
         self.assertEqual(row["due_date"], "2099-02-01")
         self.assertEqual(row["component"]["version"], "1.0.0")
         self.assertNotIn("THROW_AWAY", json.dumps(result))
+
+    def test_same_component_in_two_repos_keeps_separate_provenance(self):
+        self.findings([self.component("CVE-2099-1234", "1.0.0", repo=repo)
+                       for repo in ("first", "second")])
+        result = match.correlate(self.report, self.feed)
+        self.assertEqual([item["component"]["repo"] for item in result["matches"]],
+                         ["first", "second"])
 
     def test_near_miss_no_product_match(self):
         self.findings([self.component("CVE-2099-12345", "1.0.1")], "PARTIAL")
@@ -55,6 +63,7 @@ class CorrelationTests(unittest.TestCase):
         result = match.correlate(self.report, self.feed)
         self.assertEqual(result["matches"], [])
         self.assertEqual(result["upstream_status"], "UNKNOWN")
+        self.assertEqual(result["status"], "PARTIAL")
 
     def test_rejects_non_source_evidence_and_existing_output(self):
         self.findings([{**self.component("CVE-2099-1234", "1.0.0"), "evidence_class": "LIVE_VERIFIED"}])
