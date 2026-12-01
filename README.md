@@ -9,91 +9,142 @@
 [![Quality tests](https://github.com/gabalmighty/witchdog/actions/workflows/quality.yml/badge.svg)](https://github.com/gabalmighty/witchdog/actions/workflows/quality.yml)
 [![Intelligence](https://github.com/gabalmighty/witchdog/actions/workflows/intelligence.yml/badge.svg)](https://github.com/gabalmighty/witchdog/actions/workflows/intelligence.yml)
 
-Witch Dog joins deterministic security tests with AI investigation.
+Witch Dog runs bounded security checks on approved machines, Git repositories, pull requests, and web applications.
+Start with deterministic tools. AI review is optional. A report shows what was tested, not that a system is secure.
 
-Use the tools on an approved host, a set of Git repositories, or a test web application.
+## Start here: choose your task
 
-The tools record findings, test scope, and missing evidence. They do not certify that a system is secure.
+| I want to… | Start with | What you get |
+|---|---|---|
+| Scan my laptop or workstation | [Machine scan](#machine-scan) | Local host evidence and developer-malware indicators where scoped. |
+| Scan one or more local repositories | [Repository scan](#repository-scan) | Source findings and coverage gaps. No project code runs. |
+| Review a GitHub pull request | [GitHub pull request review](#github-pull-request-review) | Findings on changed lines. This is not a full repository scan. |
+| Scan an existing virtual machine (VM) | [VM scan](#vm-scan) | Local evidence from inside the approved guest. |
+| Check a website | [Web baseline](#web-baseline) | One approved HTTP GET, with transport and selected response-header evidence. |
+| Run a complete security review | [Broader security assessment](#broader-security-assessment) | A scoped review plan and a record of evidence and gaps. No one-click certification. |
 
-## Scan your laptop or VM
+## Using Homedesk
 
-Use the [ready developer security prompt](scan_prompt.md) with your coding agent.
-
-Copy this prompt into OpenCode, Codex, or another approved coding agent:
-
-```text
-GOAL: Run a read-only Witch Dog audit of this laptop, VM, or developer workstation.
-INPUT: Read https://github.com/gabalmighty/witchdog/blob/main/scan_prompt.md and follow its GOAL, INPUT, SCOPE, STEPS, GATES, and OUTPUT.
-SCOPE: My approved local workspace and known home loader artifact names only.
-STEPS: Confirm the OS and permissions. Use a trusted Witch Dog checkout. Run deterministic local scans. Triage M01–M09 with source and host evidence. Report gaps and verified observations.
-GATES: Do not pull or execute suspect repositories. Do not install dependencies, run builds, access secret values, or change the host. If compromise is suspected, stop and escalate.
-OUTPUT: Private evidence report, risk summary, exact scope, and safe next steps. Never claim a clean host from partial checks.
-```
-
-The scanner uses Python and Git. It does not need an AI key.
-
-For a suspected active infection, use a separate trusted responder machine.
-
-Never run project startup scripts or editor auto-tasks in a suspect checkout.
-
-[Malware checks](checklists/developer-malware-v1.md) · [Incident response](docs/developer-incident-response.md)
-
-## Quick start
-
-Install Python 3.11 or later and Git. OpenCode is optional.
-
-Clone Witch Dog next to the repositories that you want to review.
+If your Homedesk session has a coding agent with local file and terminal access, paste this request.
+Replace the bracketed fields. Do not paste credentials, raw logs, or private evidence.
+If your session has no terminal access, run the commands below yourself.
 
 ```text
-workspace/
-  witchdog/
-  project-a/
-  project-b/
+GOAL: Run the selected Witch Dog workflow and summarize the evidence and limits.
+INPUT: Read AGENTS.md and README.md in my trusted Witch Dog checkout.
+SCOPE: [machine, repository, GitHub PR, existing VM, web baseline, or assessment planning]; [exact approved target]; [private output folder].
+STEPS: Confirm the target and permissions. Follow the matching README section. Start with deterministic checks.
+GATES: Stop if authorization or isolation is missing. Do not execute suspect code, share secrets, or change production. Ask separately before any change.
+OUTPUT: List checks run, private report locations, findings, and unknowns. Do not call untested controls PASS.
 ```
+
+## Set up once
+
+1. Install Git and Python 3.11 or later.
+2. Use an unprivileged account and a trusted Witch Dog checkout outside suspect repositories.
+3. Pin the checkout to the exact commit your organization reviewed before running the tools.
+
+From a trusted workspace, clone the public kit and replace `REVIEWED_COMMIT` with your approved commit ID.
 
 ```bash
 git clone https://github.com/gabalmighty/witchdog.git
 cd witchdog
-python3 tools/witchdog.py scan --root .. --output .witchdog/runs
+git checkout --detach REVIEWED_COMMIT
 ```
 
-On Windows, use `py -3` instead of `python3`.
+Run the examples from the Witch Dog folder. On Windows PowerShell, replace `python3` with `py -3`.
+Choose a new local, access-restricted output folder for each run. `.witchdog/` is Git-ignored, not access control.
 
-To use an agent, run this command from the Witch Dog folder.
+## Machine scan
+
+Use [the developer scan prompt](scan_prompt.md) for an approved laptop or workstation.
+The basic scan records operating system hints and checks for known home loader filenames.
+For a machine-only run, create an empty local directory named `approved-empty` next to Witch Dog.
 
 ```bash
-opencode run --agent witchdog --model opencode-go/hy4-flash-free "Follow PROMPT.md. Audit this host and the Git repositories under .. . Start with read-only tests. Record evidence, gaps, and proposed fixes. Ask before any source change."
+python3 tools/witchdog.py scan --root ../approved-empty --output .witchdog/machine-01
 ```
 
-Verify that the model is available before you run it.
+Add `--host-inventory` for deeper local Windows or Linux checks if `scan --help` lists that option.
+No repositories were requested, so a no-Git-roots gap and exit code `2` are expected.
+Open `report.md` and `scan.json` in `.witchdog/machine-01` for the host results.
+If you suspect active compromise, stop and use a [trusted incident response machine](docs/developer-incident-response.md).
 
-## Web application security tests
+## Repository scan
 
-Use [the web prompt](web_prompt.md) for a website that you are authorized to test.
+Replace `../approved-repo` with one approved checkout or a folder containing only approved repositories.
+The scan also records basic local host context and checks known home loader filenames.
 
-The default baseline sends one request. It checks transport and selected response headers.
+```bash
+python3 tools/witchdog.py scan --root ../approved-repo --output .witchdog/repo-01
+```
 
-The advanced VAPT mode can use OWASP ZAP in a controlled test environment.
+Read `.witchdog/repo-01/report.md` first. Keep `scan.json` private.
+Use [the host and source prompt](PROMPT.md) to review findings and scope gaps.
+Do not fetch, install, build, or open suspect code as a trusted editor workspace.
 
-Before an active test, approve the scope. Use synthetic data and a restricted network.
+Run `python3 tools/witchdog.py scan --help` before you use any of these optional checks:
 
-The agent must not bypass a failed tool gate.
+| Option | Use it when… |
+|---|---|
+| `--git-provenance` | You approved inspection of cached Git refs and selected staged blobs. Cached refs are not live remote evidence. |
+| `--source-sast` | You want the bundled Python static analysis rules. They do not execute the source. |
+| `--dependency-db PATH` | You have a reviewed local exact-version advisory snapshot. Read `dependencies.json` for source-only matches. |
 
-[Read the VAPT guide](docs/vapt-execution.md) and [security checklist](checklists/webapp-vapt-v1.md).
+The baseline secret check looks at filenames, not secret values or history.
+If your reviewed checkout includes `tools/secret_scan.py`, follow [the offline secret scan instructions][secret-scan].
+Use an isolated copy and a private output folder. Never send secret evidence to a model.
 
-## Pull request security review
+## GitHub pull request review
 
-Witch Dog can review code changes in GitHub Actions or on a local CI machine.
+1. Copy the [pinned sample workflow](examples/witchdog-github-review.yml) into the target repository as `.github/workflows/witchdog-review.yml`.
+2. Keep `enable-ai`, `approve-code-sharing`, and `publish-comment` set to `'false'` for the first test.
+3. For that read-only test, remove `pull-requests: write` and the `github-token` input.
+4. Open an approved same-repository test PR. Verify the workflow in GitHub Actions before you enable comment publication.
 
-Start with [the setup prompt](review_setup_prompt.md). Let your coding agent select the correct method.
+For one existing PR, use the [local CLI instructions](docs/pr-review.md#2-local-vmnuc-reviewer-same-engine) with its exact base and head commits.
+Fork PRs are skipped by the example. Do not switch to `pull_request_target` to run untrusted code.
+See [the setup prompt](review_setup_prompt.md) before proposing a workflow change in a target repository.
+Do not use the experimental reviewer as your only merge gate.
 
-The [sample GitHub workflow](examples/witchdog-github-review.yml) uses a reviewed Action commit.
+## VM scan
 
-Use the [Linux](examples/witchdog-local.sh) or [Windows](examples/witchdog-local.ps1) script for local CI.
+For an existing VM, sign in to the approved guest with an unprivileged account.
+Run the [machine scan](#machine-scan) inside that VM. Add a [repository scan](#repository-scan) only for approved guest paths.
+Scanning the host does not scan its guests.
 
-A free OpenCode model is optional. Confirm the model's data policy before you send private code.
+Witch Dog does not create, connect to, or destroy VMs. To check the disposable-VM workflow without provisioning:
 
-[Read the PR review guide](docs/pr-review.md).
+```bash
+python3 tools/witchdog.py preflight --backend hyperv
+```
+
+Use `libvirt` for Linux KVM. `HOLD` is expected. See [disposable VM limits](docs/disposable-execution.md).
+
+## Web baseline
+
+Use [the web prompt](web_prompt.md). Replace the example URL with the exact authorized origin.
+Use `--authorized` only when you have documented permission for that origin.
+
+```bash
+python3 tools/web_baseline.py --target https://app.example.invalid --authorized --output .witchdog/web-01
+```
+
+Read the private report. A baseline does not assess authentication, business logic, or tenant isolation.
+
+## Broader security assessment
+
+1. Record the authorized targets, owners, test limits, and private output location.
+2. Run the applicable machine, repository, PR, and web baseline checks above.
+3. Use the [security checklist](checklists/security-v1.md) to record what remains untested.
+4. For Vulnerability Assessment and Penetration Testing (VAPT), follow [the engagement guide](docs/vapt-execution.md). Start with offline preflight and planning.
+5. Have an independent reviewer verify findings and keep prior findings open until retested.
+
+There is no complete one-command scan. A URL does not grant permission.
+Active web testing needs a separate written approval, a private engagement, synthetic staging data, independent egress allowlisting, and verified snapshot restore.
+Do not bypass a failed precheck. Keep raw evidence private. Propose approved fixes in the target repository's own PR.
+
+[secret-scan]: https://github.com/gabalmighty/witchdog/blob/d4b2c33ace4027e0bdbdd544cab6a7b75185a9c2/docs/secret-scanning.md
 
 ## Security intelligence
 
@@ -105,7 +156,7 @@ GitHub Actions checks the feeds twice each day. New data goes into a review pull
 
 The planned times are 08:31 and 20:31 in Asia/Manila.
 
-The schedule has not yet passed its first live scheduled-run test.
+A [scheduled run](https://github.com/gabalmighty/witchdog/actions/runs/46565402174) succeeded on `main`. Independent alert delivery still needs operator verification.
 
 [View the workflow](.github/workflows/intelligence.yml) and [check its status](docs/intelligence-operations.md).
 
