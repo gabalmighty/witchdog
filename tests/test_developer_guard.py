@@ -66,6 +66,7 @@ def create_repo(base: Path, malicious=True):
         "packages": {
             "": {"name": "fixture"},
             "node_modules/cdeops": {"version": "13.5.31" if malicious else "13.5.30"},
+            "node_modules/npm-ws": {"version": "1.0.0"},
         }
     }), encoding="utf-8")
     if malicious:

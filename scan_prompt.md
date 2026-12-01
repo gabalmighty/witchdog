@@ -14,7 +14,7 @@ INPUT
 Use https://github.com/gabalmighty/witchdog and read AGENTS.md, PROMPT.md, and checklists/developer-malware-v1.md. Use a reviewed Witch Dog commit. Identify the host OS and authorized workspace path first.
 
 SCOPE
-Local read-only inspection only. Inspect the current user home for known loader artifact filenames. Inspect approved local Git worktrees and the Git index. Never fetch, pull, build, install, run project scripts, or contact suspect domains. Do not scan remote hosts or third-party repositories without separate authority.
+Local read-only inspection only. Check the current user home for known loader filenames. Use Git provenance only with approval for local tips and cached remote-tracking refs. Never fetch, pull, build, install, run project scripts, or contact suspect domains. Do not scan remote hosts or third-party repositories without separate authority.
 
 STEPS
 1. Detect Windows, Linux, or macOS and confirm the host or VM being inspected.
@@ -24,7 +24,7 @@ STEPS
 5. Review source and Git evidence. Never execute code from the target.
 6. Check the published malicious-package catalog and relevant local lockfiles.
 7. Keep secret contents, full process command lines, and private host data out of LLM prompts.
-8. Mark remote Git refs, running processes, scheduled tasks, persistence, and exposed credentials UNKNOWN unless separately inspected.
+8. Keep cached remote-tracking refs separate from live remote evidence. Mark untested processes, scheduled tasks, persistence, and credential exposure UNKNOWN.
 9. If evidence suggests active compromise, STOP routine work and escalate to incident response.
 10. Propose safe next actions. Do not implement or merge remediation.
 
@@ -59,6 +59,8 @@ python3 tools/witchdog.py scan --root .. --output .witchdog/runs
 
 The root is an approved workspace folder, not a drive root.
 
+Add `--git-provenance` only when the approved scope includes local ref and object metadata.
+
 The scanner does not need an API key. OpenCode is optional.
 
 The scanner does not execute target code or connect to the Internet.
@@ -80,6 +82,7 @@ See [developer incident response](docs/developer-incident-response.md).
 ## Read more
 
 - [Malware controls](checklists/developer-malware-v1.md)
+- [Offline Git provenance](docs/offline-git-provenance.md)
 - [Developer threat research](docs/developer-threat-research.md)
 - [Normal host audit prompt](PROMPT.md)
 - [Witch Dog security policy](SECURITY.md)

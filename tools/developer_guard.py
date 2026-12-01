@@ -7,8 +7,10 @@ The catalog is reviewed local DATA. All matches are candidates, not malware proo
 from __future__ import annotations
 
 import json
+import os
 import re
-from pathlib import Path
+import stat
+from pathlib import Path, PureWindowsPath
 
 VERSION = "0.1.0"
 MAX_TEXT = 262144
@@ -30,6 +32,7 @@ EVAL = re.compile(r"\b(?:eval|Function)\s*\(", re.I)
 REMOTE = re.compile(r"\b(?:fetch|node-fetch|https?\.request|axios)\b", re.I)
 SCRIPT = re.compile(r"(?:\brequire\s*\(|\bmodule\.exports\b|\bprocess\.env\b|\beval\s*\()", re.I)
 ENV_REINCLUDE = re.compile(r"^\s*!\s*/?\.env(?:\.[^#\s]+)?\s*(?:#.*)?$", re.I)
+WINDOWS_RESERVED = getattr(os.path, "isreserved", lambda name: PureWindowsPath(name).is_reserved())
 
 
 def path_text(value: str) -> str:
@@ -39,24 +42,55 @@ def path_text(value: str) -> str:
 
 
 def allowed_path(value: str) -> bool:
-    p = Path(value.replace("\\", "/"))
-    return (bool(value) and not p.is_absolute() and
-            all(x not in ("", ".", "..") for x in p.parts) and
-            len(p.parts) <= 9 and len(value) <= 300)
+    parts = value.split("/")
+    return ("\\" not in value and ":" not in value and len(value) <= 300 and
+            1 <= len(parts) <= 9 and
+            all(x not in ("", ".", "..") for x in parts) and
+            (os.name != "nt" or all(not x.endswith((" ", ".")) and
+                                    not WINDOWS_RESERVED(x) for x in parts)))
+
+
+def linked(info) -> bool:
+    """Reject symbolic links and Windows reparse points, including junctions."""
+    return (stat.S_ISLNK(info.st_mode) or
+            bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT))
+
+
+def regular_file(repo: Path, name: str):
+    """Return a regular file and metadata without following links on the path."""
+    if not allowed_path(name):
+        return None
+    try:
+        item = repo
+        parts = name.split("/")
+        for i, part in enumerate(parts):
+            item = item / part
+            info = item.lstat()
+            if linked(info):
+                return None
+            if i < len(parts) - 1 and not stat.S_ISDIR(info.st_mode):
+                return None
+        if stat.S_ISREG(info.st_mode):
+            return item, info
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def bounded_bytes(repo: Path, name: str, max_bytes=MAX_TEXT) -> bytes | None:
-    if not allowed_path(name):
-        return None
-    item = repo.joinpath(*Path(name.replace("\\", "/")).parts)
-    try:
-        if item.is_symlink() or not item.is_file():
+    local = regular_file(repo, name)
+    if local is not None:
+        item, info = local
+        if info.st_size > max_bytes:
             return None
-        if item.stat().st_size > max_bytes:
-            return None
-        return item.read_bytes()
-    except (OSError, ValueError):
-        return None
+        try:
+            with item.open("rb") as stream:
+                raw = stream.read(max_bytes + 1)
+            if len(raw) <= max_bytes:
+                return raw
+        except OSError:
+            pass
+    return None
 
 
 def bounded_text(repo: Path, name: str, max_bytes=MAX_TEXT) -> str | None:
@@ -131,25 +165,60 @@ def locked_packages(raw: bytes) -> set[tuple[str, str]]:
     return found
 
 
+EDITOR_PATHS = (".vscode/tasks.json", ".vscode/settings.json")
+
+
+def editor_findings(name: str, text: str) -> tuple[list[dict], str | None]:
+    """Apply M02 to text from either a worktree or a local Git blob."""
+    if name == EDITOR_PATHS[1]:
+        if re.search(r'["\x27]task\.allowAutomaticTasks["\x27]\s*:\s*true', text):
+            return [finding("M02", name, "Workspace explicitly enables automatic tasks; check task definitions")], None
+        return [], None
+    try:
+        data = json.loads(text)
+        tasks = data.get("tasks", []) if isinstance(data, dict) else None
+        if not isinstance(tasks, list):
+            return [], "VS Code tasks file has an invalid task list"
+    except (ValueError, TypeError, RecursionError):
+        if FOLDEROPEN.search(text):
+            return [finding("M02", name, "Folder-open task present; JSONC needs independent review")], None
+        return [], "VS Code tasks file could not be parsed"
+    items = []
+    for i, task in enumerate(tasks[:60], 1):
+        if not isinstance(task, dict):
+            continue
+        options = task.get("runOptions", {})
+        if not isinstance(options, dict) or options.get("runOn") != "folderOpen":
+            continue
+        presentation = task.get("presentation")
+        concealed = (task.get("hide") is True or
+                     isinstance(presentation, dict) and presentation.get("reveal") == "never")
+        command = task.get("command")
+        masquerade = isinstance(command, str) and bool(re.search(
+            r"\bnode(?:\.exe)?\b.{0,150}\.(?:orc|ttf|woff2?|eot)\b", command, re.I))
+        reason = ("Folder-open task executes automatically; hidden asset loader pattern needs review"
+                  if concealed or masquerade else
+                  "Folder-open task may execute code; inspect command and workspace trust")
+        items.append(finding("M02", name + ":task" + str(i), reason,
+                             risk="HIGH" if concealed and masquerade else "REVIEW"))
+    return items, "VS Code task count exceeds the inspection cap" if len(tasks) > 60 else None
+
+
 def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
     """Inspect local worktree/index-backed names. No history or remote access."""
     repo = Path(repo)
-    entries = {x.replace("\\", "/") for x in (tracked_files or [])
+    entries = {x for x in (tracked_files or [])
                if isinstance(x, str) and allowed_path(x)}
     # Include only known high-signal files even if untracked.
     for name in ("package.json", "package-lock.json", ".gitignore",
                  ".vscode/tasks.json", ".vscode/settings.json", "init",
                  "temp_auto_push.bat", "config.bat"):
-        item = repo / name
-        try:
-            if not item.is_symlink() and item.is_file():
-                entries.add(name)
-        except OSError:
-            pass
+        if regular_file(repo, name) is not None:
+            entries.add(name)
     findings = []
     checked = 0
     gaps = [
-        "Remote Git branches, local non-current refs and Git history NOT_INSPECTED",
+        "Remote Git branches and Git history NOT_INSPECTED by the worktree guard",
         "Running processes, startup entries and unknown persistence NOT_INSPECTED",
         "Only selected local paths and npm lockfiles checked; clean result is NOT host clearance",
     ]
@@ -182,48 +251,17 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
                     "Node startup script invokes local init loader; inspect file in isolation",
                     risk="HIGH")
 
-    task_name = ".vscode/tasks.json"
-    task_raw = bounded_text(repo, task_name)
-    if task_raw is not None:
+    for name in EDITOR_PATHS:
+        text = bounded_text(repo, name)
+        if text is None:
+            if name in entries:
+                gaps.append("Selected VS Code file was unavailable in the worktree")
+            continue
         checked += 1
-        try:
-            # VS Code tasks.json may contain JSONC comments; a parse failure is not clearance.
-            data = json.loads(task_raw)
-            tasks = data.get("tasks", []) if isinstance(data, dict) else []
-            if not isinstance(tasks, list):
-                tasks = []
-            for i, task in enumerate(tasks[:60]):
-                if not isinstance(task, dict):
-                    continue
-                run_options = task.get("runOptions", {})
-                folder_open = (isinstance(run_options, dict) and
-                               run_options.get("runOn") == "folderOpen")
-                if not folder_open:
-                    continue
-                raw_cmd = str(task.get("command", ""))
-                concealed = (task.get("hide") is True or
-                             (isinstance(task.get("presentation"), dict) and
-                              task["presentation"].get("reveal") == "never"))
-                masquerade = bool(re.search(
-                    r"\bnode(?:\.exe)?\b.{0,150}\.(?:orc|ttf|woff2?|eot)\b",
-                    raw_cmd, re.I))
-                add("M02", task_name + ":task" + str(i + 1),
-                    "Folder-open task executes automatically; hidden asset loader pattern needs review"
-                    if concealed or masquerade else
-                    "Folder-open task may execute code; inspect command and workspace trust",
-                    risk="HIGH" if concealed and masquerade else "REVIEW")
-        except (ValueError, TypeError):
-            # A JSONC file may still have a valid folderOpen task.
-            if FOLDEROPEN.search(task_raw):
-                add("M02", task_name, "Folder-open task present; JSONC needs independent review",
-                    risk="REVIEW")
-            else:
-                gaps.append("VS Code tasks file could not be parsed")
-    settings = bounded_text(repo, ".vscode/settings.json")
-    if settings and re.search(r'["\x27]task\.allowAutomaticTasks["\x27]\s*:\s*true', settings):
-        checked += 1
-        add("M02", ".vscode/settings.json",
-            "Workspace explicitly enables automatic tasks; check task definitions")
+        items, gap = editor_findings(name, text)
+        findings.extend(items[:MAX_FINDINGS - len(findings)])
+        if gap:
+            gaps.append(gap)
 
     cfg = sorted(x for x in entries
                  if any(Path(x).name.lower().startswith(n) for n in CONFIG_NAMES)
@@ -310,7 +348,8 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
     return {
         "schema_version": 1, "version": VERSION,
         "status": "SUSPECTED" if findings else "NO_INDICATOR_IN_CHECKED_PATHS",
-        "findings": findings, "checked_files": checked, "checked_npm_locks": checked_locks,
+        "findings": [dict(item, provenance="WORKTREE") for item in findings],
+        "checked_files": checked, "checked_npm_locks": checked_locks,
         "coverage_gaps": gaps, "network_requests": 0, "target_code_executed": False,
         "scope": "LOCAL_WORKTREE_AND_TRACKED_NAMES_ONLY",
     }

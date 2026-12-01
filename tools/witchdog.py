@@ -8,11 +8,12 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 SOURCE_FILE_LIMIT = 262144
 SOURCE_FILE_COUNT = 500
 SOURCE_BYTES = 8 * 1024 * 1024
@@ -116,8 +117,19 @@ def discover(root, max_repos=25, depth_limit=4):
             if len(found) >= max_repos:
                 gaps.append("Repository budget exhausted")
                 break
-        dirs[:] = sorted(n for n in dirs if n not in SKIP
-                         and not (here / n).is_symlink() and depth < depth_limit)
+        eligible = []
+        for name in dirs:
+            if name in SKIP or depth >= depth_limit:
+                continue
+            try:
+                info = (here / name).lstat()
+                if (not stat.S_ISLNK(info.st_mode) and
+                        not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                    eligible.append(name)
+            except OSError:
+                if "A workspace directory was unavailable" not in gaps:
+                    gaps.append("A workspace directory was unavailable")
+        dirs[:] = sorted(eligible)
     return found, gaps
 
 def tracked(repo):
@@ -133,32 +145,25 @@ def tracked(repo):
     except (OSError, subprocess.TimeoutExpired):
         return None
 
-def finding(items, code, status, evidence, why, *, line=None, evidence_class="SOURCE_DECLARED"):
+def finding(items, code, status, evidence, why, *, line=None,
+            evidence_class="SOURCE_DECLARED", provenance="WORKTREE"):
     if len(items) < 120:
         suffix = ":" + str(line) if line else ""
         items.append({"control": code, "status": status, "evidence": safe(evidence, 200 - len(suffix)) + suffix,
-                      "reason": safe(why, 300), "evidence_class": evidence_class})
+                      "reason": safe(why, 300), "evidence_class": evidence_class,
+                      "provenance": provenance})
 
 
-def bounded_source(repo, path, remaining):
-    relative = Path(path)
-    candidate = repo / relative
-    if (relative.anchor or ".." in relative.parts or (os.name == "nt" and re.search(r"[\\:]", path))
-            or candidate.resolve(strict=True) != candidate):
-        raise OSError("Source path uses a link or leaves the repository")
-    if not candidate.is_file():
-        raise OSError("Source path is not a regular file")
+def bounded_source(repo, path, remaining, guard=None):
+    guard = developer_guard_module() if guard is None else guard
     limit = min(SOURCE_FILE_LIMIT, remaining)
-    if candidate.stat().st_size > limit:
-        raise OSError("Source file exceeds the byte limit")
-    with candidate.open("rb") as stream:
-        raw = stream.read(limit + 1)
-    if len(raw) > limit:
-        raise OSError("Source file exceeds the byte limit")
+    raw = guard.bounded_bytes(repo, path, limit)
+    if raw is None:
+        raise OSError("Source file is unavailable, linked, or over the byte limit")
     return raw
 
 
-def source_pass(repo, files, out, *, sast=False):
+def source_pass(repo, files, out, *, sast=False, guard=None):
     module_name = "source_sast" if sast else "source_config"
     control = "D09-SAST" if sast else "SOURCE-CONFIG"
     coverage = {"control": control, "status": "UNKNOWN", "files_checked": 0, "coverage_gaps": []}
@@ -186,7 +191,7 @@ def source_pass(repo, files, out, *, sast=False):
             break
         visited += 1
         try:
-            source = bounded_source(repo, path, remaining)
+            source = bounded_source(repo, path, remaining, guard)
             remaining -= len(source)
             text = source.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
             checks = module.findings(text) if sast else module.config_findings(text, kind)
@@ -211,8 +216,13 @@ def source_pass(repo, files, out, *, sast=False):
     return coverage
 
 
-def inspect(repo, root, *, dependencies=None, source_sast=False):
-    index_files = tracked(repo)
+def inspect(repo, root, *, dependencies=None, source_sast=False, include_git_provenance=False):
+    developer = developer_guard_module()
+    git_report = None
+    if include_git_provenance:
+        git_report, index_files = trusted_module("git_provenance").inspect(repo, developer, root)
+    else:
+        index_files = tracked(repo)
     files = index_files or []
     relative_repo = repo.relative_to(root)
     out = []
@@ -222,24 +232,29 @@ def inspect(repo, root, *, dependencies=None, source_sast=False):
     control_status = "STALE" if lock_status == "STALE" else "WARN" if matched else "UNKNOWN"
     for control in ("B02", "B08"):
         finding(out, control, control_status, "dependencies.json",
-                f"Offline lockfile comparison: {lock_status}. Running-artifact checks not performed.")
+                f"Offline lockfile comparison: {lock_status}. Running-artifact checks not performed.",
+                provenance="WORKTREE" if dependencies else "NOT_INSPECTED")
     if index_files is None:
-        finding(out, "F01", "UNKNOWN", ".git", "Git index unavailable; source coverage incomplete")
+        finding(out, "F01", "UNKNOWN", ".git", "Git index unavailable; source coverage incomplete",
+                provenance="INDEX")
     else:
         sensitive = [p for p in files if SECRET.search(p) and not EXAMPLE.search(p)]
         for p in sensitive[:15]:
-            finding(out, "E01", "FAIL", p, "Tracked secret-like file name; value NOT read")
+            finding(out, "E01", "FAIL", p, "Tracked secret-like file name; value NOT read", provenance="INDEX")
         if not sensitive:
             finding(out, "E01", "UNKNOWN", "git ls-files",
-                    "No secret-like tracked paths; contents, history, branch heads and CI artifacts NOT assessed")
+                    "No secret-like tracked paths; secret contents, refs, history and CI artifacts NOT assessed",
+                    provenance="INDEX")
+    tracked_count = len(files)
+    files = [path for path in files if developer.allowed_path(path)]
     package_files = [p for p in files if p.endswith("package.json") and
                      len(Path(p).parts) <= 5 and "node_modules" not in p]
-    if not package_files and (repo / "package.json").exists():
+    if not package_files and developer.regular_file(repo, "package.json"):
         package_files = ["package.json"]
     locks = ("package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml",
              "yarn.lock", "bun.lock", "bun.lockb")
     for p in package_files[:25]:
-        raw = small(repo / p)
+        raw = developer.bounded_text(repo, p)
         try:
             pkg = json.loads(raw) if raw else {}
         except json.JSONDecodeError:
@@ -256,20 +271,21 @@ def inspect(repo, root, *, dependencies=None, source_sast=False):
                 if name in ("preinstall", "install", "postinstall", "prepare"):
                     finding(out, "F02", "WARN", p + ":scripts." + name,
                             "Lifecycle execution path needs review; NOT executed")
-        if not any((repo / Path(p).parent / l).exists() for l in locks):
+        if not any(developer.regular_file(repo, (Path(p).parent / lock).as_posix()) for lock in locks):
             finding(out, "F01", "WARN", p, "No sibling lockfile found; may use workspace root lockfile")
     for p in files:
         if p.startswith("public/") and PUBLIC.search(p):
             finding(out, "E03", "WARN", p, "Filename-only sensitive public file heuristic; no contents inspected")
-    config_coverage = source_pass(repo, index_files, out)
-    sast_coverage = (source_pass(repo, index_files, out, sast=True) if source_sast else {
+    config_coverage = source_pass(repo, index_files, out, guard=developer)
+    sast_coverage = (source_pass(repo, index_files, out, sast=True, guard=developer) if source_sast else {
         "control": "D09-SAST", "status": "UNKNOWN", "files_checked": 0,
         "coverage_gaps": ["Optional SAST was not enabled"],
     })
     if ".gitmodules" in files:
-        finding(out, "F01", "WARN", ".gitmodules", "Verify gitlink, tracked branch and built artifact alignment")
+        finding(out, "F01", "WARN", ".gitmodules", "Verify gitlink, tracked branch and built artifact alignment",
+                provenance="INDEX")
     try:
-        guard = developer_guard_module().scan_repo(repo, files)
+        guard = developer.scan_repo(repo, files)
         for item in guard["findings"]:
             if len(out) < 120:
                 out.append(item)
@@ -282,12 +298,17 @@ def inspect(repo, root, *, dependencies=None, source_sast=False):
         finding(out, "M00", "UNKNOWN", "developer malware patterns",
                 "Developer guard unavailable; no malware-clearance claim")
     finding(out, "A03", "UNKNOWN", "source vs deployed runtime",
-            "No authenticated deployed-image/commit/digest evidence was collected", evidence_class="UNKNOWN")
+            "No authenticated deployed-image/commit/digest evidence was collected",
+            evidence_class="UNKNOWN", provenance="NOT_INSPECTED")
     finding(out, "A02", "UNKNOWN", "listeners and network reachability",
             "Source review does not establish local binds or deployed network reachability",
-            evidence_class="UNKNOWN")
-    return {"repo": safe(relative_repo), "tracked_count": len(files),
-            "evidence_class": "SOURCE_DECLARED", "findings": out,
+            evidence_class="UNKNOWN", provenance="NOT_INSPECTED")
+    evaluated = {guard["status"], git_report["status"] if git_report else "UNKNOWN"}
+    malware_status = ("SUSPECTED" if "SUSPECTED" in evaluated else "UNKNOWN"
+                      if "UNKNOWN" in evaluated else "NO_INDICATOR_IN_CHECKED_PATHS")
+    return {"repo": safe(relative_repo), "tracked_count": tracked_count,
+             "evidence_class": "SOURCE_DECLARED", "findings": out,
+             "developer_malware_status": malware_status, "git_provenance": git_report,
             "source_config": config_coverage, "source_sast": sast_coverage,
             "developer_guard": {
                 "status": guard["status"],
@@ -333,6 +354,8 @@ def report_md(doc):
                      "**. See `dependencies.json` for evidence and coverage.")
     for repo in doc["repos"]:
         lines.extend(["", "## " + repo["repo"], ""])
+        if "developer_malware_status" in repo:
+            lines.append("Developer-malware indicators: **" + repo["developer_malware_status"] + "**")
         for gap in repo.get("developer_guard", {}).get("coverage_gaps", []):
             lines.append("- Developer guard coverage gap: " + safe(gap))
         for key, label in (("source_config", "Source configuration"), ("source_sast", "D09-SAST")):
@@ -343,18 +366,57 @@ def report_md(doc):
                              "; rule set: " + safe(coverage["rule_set"]))
             for gap in coverage.get("coverage_gaps", []):
                 lines.append("  - Coverage gap: " + safe(gap))
-        lines.extend(["", "| Control | Status | Evidence class | Evidence | Explanation |",
-                      "|---|---|---|---|---|"])
+        lines.extend(["", "| Control | Status | Evidence class | Provenance | Evidence | Explanation |",
+                      "|---|---|---|---|---|---|"])
         for item in repo["findings"]:
             lines.append("| " + item["control"] + " | " + item["status"] + " | " +
-                         item["evidence_class"] + " | " + item["evidence"] + " | " +
+                         item["evidence_class"] + " | " + item.get("provenance", "WORKTREE") +
+                         " | " + item["evidence"] + " | " +
                          item["reason"] + " |")
+        if repo.get("git_provenance"):
+            lines.extend(git_report_md(repo["git_provenance"]))
+        elif "git_provenance" in repo:
+            lines.extend(["", "Offline Git provenance: **NOT INSPECTED** (opt-in)."])
     lines += ["", "PASS covers only the narrow listed rule. Missing live evidence remains UNKNOWN.",
               "No secrets were intentionally read. No host configurations were changed.", ""]
     return "\n".join(lines)
 
-def scan(root, output, max_repos, *, include_inventory=False, database=None, source_sast=False):
-    root = root.expanduser().resolve(strict=True)
+def git_report_md(report):
+    lines = ["", "### Offline Git provenance", "",
+             "Evidence class: SOURCE_DECLARED. Live remote evidence: NOT INSPECTED.",
+             "Git version: " + (report["git_version"] or "UNKNOWN"), ""]
+    for source, coverage in report["coverage"].items():
+        lines.append(f"- {source}: **{coverage['status']}**")
+        for gap in sorted(set(coverage["gaps"])):
+            lines.append("  - " + safe(gap))
+    if report["tips"]:
+        lines.extend(["", "| Provenance | Ref | Tip object ID | Object type | Status |",
+                      "|---|---|---|---|---|"])
+    for tip in report["tips"]:
+        lines.append(f"| {tip['provenance']} | `{tip['ref']}` | `{tip['tip_id']}` | "
+                     f"{tip['tip_type'] or 'UNKNOWN'} | {tip['status']} |")
+    if report["findings"]:
+        lines.extend(["", "| Control | Provenance | Ref or index stage | Blob ID | Risk | Evidence |",
+                      "|---|---|---|---|---|---|"])
+    for item in report["findings"]:
+        location = item.get("ref") or "index stage " + str(item.get("index_stage"))
+        lines.append(f"| {item['control']} | {item['provenance']} | `{location}` | "
+                     f"`{item['object_id']}` | {item['risk_hint']} | `{item['evidence']}` |")
+    if report["unreachable_objects"]:
+        lines.extend(["", "Unreachable objects (metadata only):"])
+    for item in report["unreachable_objects"]:
+        lines.append(f"- {item['object_type']}: `{item['object_id']}`")
+    return lines
+
+
+def scan(root, output, max_repos, *, include_inventory=False, database=None, source_sast=False,
+         include_git_provenance=False):
+    root = root.expanduser()
+    if root.anchor.startswith(("//", "\\\\")):
+        raise ValueError("Choose a local workspace path")
+    root = root.resolve(strict=True)
+    if root.anchor.startswith(("//", "\\\\")):
+        raise ValueError("Choose a local workspace path")
     repos, gaps = discover(root, max_repos=max_repos)
     data = {"schema_version": 1, "version": VERSION,
             "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -367,7 +429,8 @@ def scan(root, output, max_repos, *, include_inventory=False, database=None, sou
     dependencies = dependency_audit(database)
     for path in repos:
         if path.resolve() != Path(__file__).resolve().parents[1]:
-            data["repos"].append(inspect(path, root, dependencies=dependencies, source_sast=source_sast))
+            data["repos"].append(inspect(path, root, dependencies=dependencies, source_sast=source_sast,
+                                         include_git_provenance=include_git_provenance))
     dependency_report = dependencies.report(gaps) if dependencies is not None else {
         "schema_version": 1, "matcher_version": None, "status": "UNKNOWN",
         "database": {"status": "UNKNOWN", "reason": "Offline lockfile matcher unavailable"},
@@ -380,8 +443,9 @@ def scan(root, output, max_repos, *, include_inventory=False, database=None, sou
     (output / "scan.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     (output / "dependencies.json").write_text(json.dumps(dependency_report, indent=2) + "\n", encoding="utf-8")
     (output / "report.md").write_text(report_md(data), encoding="utf-8")
-    print("Witch Dog scan: %d repositories, %d coverage gaps; %s" %
-          (len(data["repos"]), len(gaps), output))
+    suspected = sum(repo.get("developer_malware_status") == "SUSPECTED" for repo in data["repos"])
+    print(f"Witch Dog scan: {len(data['repos'])} repositories, {suspected} with suspected developer "
+          f"indicators, {len(gaps)} discovery gaps; {output}")
     return 2 if data["coverage_gaps"] else 0
 
 def main():
@@ -397,6 +461,8 @@ def main():
     s.add_argument("--dependency-db", type=Path, help="Reviewed local exact-version advisory snapshot")
     s.add_argument("--source-sast", action="store_true",
                    help="Enable bundled offline Python static analysis")
+    s.add_argument("--git-provenance", action="store_true",
+                   help="Inspect locally cached Git tips, selected staged blobs and object reachability")
     v = sub.add_parser("preflight", help="No VM is created")
     v.add_argument("--backend", choices=("hyperv", "libvirt"), required=True)
     args = p.parse_args()
@@ -409,7 +475,8 @@ def main():
         p.error("--max-repos must be between 1 and 250")
     try:
         return scan(args.root, args.output, args.max_repos, include_inventory=args.host_inventory,
-                    database=args.dependency_db, source_sast=args.source_sast)
+                    database=args.dependency_db, source_sast=args.source_sast,
+                    include_git_provenance=args.git_provenance)
     except (OSError, ValueError) as exc:
         print("Witch Dog HOLD: " + safe(exc), file=sys.stderr)
         return 2
