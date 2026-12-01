@@ -54,7 +54,11 @@ The updated collector preserves all official KEV records within its bounded cata
 
 Each record includes the CVE ID, vendor, product, date added and due date.
 
-The validator rejects duplicate IDs, invalid source URLs and excessive catalog size.
+The collector rejects duplicate KEV IDs and counts that do not match the catalog.
+
+The validator checks advisory fields, source-specific URLs and IDs, and per-source limits.
+
+The collector validates the new snapshot before replacing the current file.
 
 A catalog above the safety limit causes a HOLD. The tool does not silently truncate entries.
 
@@ -121,7 +125,7 @@ Use a separate CI host for the schedule check.
 
     python3 tools/intel_health.py --max-age-hours 16
 
-The command returns 2 when scheduled runs are missing, failed, or stale.
+The command returns 2 for missing, failed, stale, or malformed scheduled-run data.
 
 Configure your existing monitor to alert on this result.
 

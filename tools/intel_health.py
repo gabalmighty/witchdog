@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import http.client
 import json
 import re
 import sys
-import urllib.error
 import urllib.request
+
+from validate_intel import parse_json
 
 API_URL = (
     "https://api.github.com/repos/gabalmighty/witchdog/actions/workflows/intelligence.yml/runs"
@@ -20,6 +22,8 @@ API_URL = (
 )
 WORKFLOW = ".github/workflows/intelligence.yml"
 RUN_URL = re.compile(r"https://github\.com/gabalmighty/witchdog/actions/runs/[0-9]+")
+PENDING = ("requested", "waiting", "pending", "queued", "in_progress")
+SCHEDULE_SCOPE = {"path": WORKFLOW, "head_branch": "main", "event": "schedule"}
 
 
 def started_at(run: dict) -> dt.datetime:
@@ -33,33 +37,45 @@ def started_at(run: dict) -> dt.datetime:
 
 
 def audit_runs(data: dict, now: dt.datetime, max_age_hours: float = 16.0) -> dict:
-    """Return HOLD when scheduled runs are missing, old, or failed."""
+    """Check recent scheduled success and reject malformed run data."""
     if not isinstance(data, dict) or not isinstance(data.get("workflow_runs"), list):
         raise ValueError("Invalid GitHub Actions response")
-    runs = [
-        (started_at(r), r) for r in data["workflow_runs"]
-        if isinstance(r, dict) and r.get("path") == WORKFLOW
-        and r.get("head_branch") == "main" and r.get("event") == "schedule"
-    ]
+    runs = []
+    for run in data["workflow_runs"]:
+        if not isinstance(run, dict):
+            raise ValueError("Invalid workflow run")
+        if any(isinstance(run.get(key), str) and run[key] != value
+               for key, value in SCHEDULE_SCOPE.items()):
+            continue
+        if any(run.get(key) != value for key, value in SCHEDULE_SCOPE.items()):
+            raise ValueError("Invalid schedule scope")
+        status, conclusion = run.get("status"), run.get("conclusion")
+        if status == "completed":
+            if not isinstance(conclusion, str) or not conclusion:
+                raise ValueError("Invalid schedule conclusion")
+        elif status not in PENDING or "conclusion" not in run or conclusion is not None:
+            raise ValueError("Invalid pending schedule run")
+        failed = status == "completed" and conclusion != "success"
+        runs.append((started_at(run), failed, run))
     if not runs:
         return {
             "status": "HOLD", "reason": "NO_SCHEDULE_RUNS",
             "last_success_utc": None, "age_hours": None,
         }
-    runs.sort(key=lambda item: (item[0], item[1].get("conclusion") != "success"), reverse=True)
+    runs.sort(key=lambda item: (item[0], item[1]), reverse=True)
     if now.tzinfo is None or runs[0][0] > now:
         raise ValueError("Invalid monitor time or future schedule run")
-    newest = runs[0][1]
+    _, latest_failed, newest = runs[0]
     raw_url = newest.get("html_url")
     latest_url = raw_url if isinstance(raw_url, str) and RUN_URL.fullmatch(raw_url) else None
-    if newest.get("status") == "completed" and newest.get("conclusion") != "success":
+    if latest_failed:
         return {
             "status": "HOLD", "reason": "LATEST_SCHEDULE_RUN_FAILED",
             "latest_run": latest_url,
             "last_success_utc": None, "age_hours": None,
         }
     good = next(
-        (started for started, r in runs
+        (started for started, _, r in runs
          if r.get("status") == "completed" and r.get("conclusion") == "success"),
         None,
     )
@@ -92,7 +108,7 @@ def fetch() -> dict:
         payload = result.read(250_001)
         if result.status != 200 or len(payload) > 250_000:
             raise ValueError("Unexpected GitHub response")
-        return json.loads(payload.decode("utf-8"))
+        return parse_json(payload)
 
 
 def main(argv=None) -> int:
@@ -112,7 +128,7 @@ def main(argv=None) -> int:
         )
         print(json.dumps(result, sort_keys=True))
         return 0 if result["status"] == "OK" else 2
-    except (ValueError, OSError, RecursionError, urllib.error.URLError) as exc:
+    except (ValueError, OSError, http.client.HTTPException, OverflowError, RecursionError) as exc:
         print(json.dumps({"status": "HOLD", "reason": type(exc).__name__}))
         return 2
 
