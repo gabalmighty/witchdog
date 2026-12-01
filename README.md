@@ -9,34 +9,20 @@
 [![Quality tests](https://github.com/gabalmighty/witchdog/actions/workflows/quality.yml/badge.svg)](https://github.com/gabalmighty/witchdog/actions/workflows/quality.yml)
 [![Intelligence](https://github.com/gabalmighty/witchdog/actions/workflows/intelligence.yml/badge.svg)](https://github.com/gabalmighty/witchdog/actions/workflows/intelligence.yml)
 
-Witch Dog runs bounded security checks on approved machines, Git repositories, pull requests, and web applications.
-Start with deterministic tools. AI review is optional. A report shows what was tested, not that a system is secure.
+Witch Dog runs security checks on approved machines, Git repositories, pull requests, and web applications.
+Start with the command for your task. You do not need an AI account for the basic checks.
+A report shows what Witch Dog tested. It does not certify that a system is secure.
 
 ## Start here: choose your task
 
 | I want to… | Start with | What you get |
 |---|---|---|
-| Scan my laptop or workstation | [Machine scan](#machine-scan) | Local host evidence and developer-malware indicators where scoped. |
+| Scan my laptop or workstation | [Machine scan](#machine-scan) | Local system details and known developer-malware indicators. |
 | Scan one or more local repositories | [Repository scan](#repository-scan) | Source findings and coverage gaps. No project code runs. |
 | Review a GitHub pull request | [GitHub pull request review](#github-pull-request-review) | Findings on changed lines. This is not a full repository scan. |
 | Scan an existing virtual machine (VM) | [VM scan](#vm-scan) | Local evidence from inside the approved guest. |
 | Check a website | [Web baseline](#web-baseline) | One approved HTTP GET, with transport and selected response-header evidence. |
-| Run a complete security review | [Broader security assessment](#broader-security-assessment) | A scoped review plan and a record of evidence and gaps. No one-click certification. |
-
-## Using Homedesk
-
-If your Homedesk session has a coding agent with local file and terminal access, paste this request.
-Replace the bracketed fields. Do not paste credentials, raw logs, or private evidence.
-If your session has no terminal access, run the commands below yourself.
-
-```text
-GOAL: Run the selected Witch Dog workflow and summarize the evidence and limits.
-INPUT: Read AGENTS.md and README.md in my trusted Witch Dog checkout.
-SCOPE: [machine, repository, GitHub PR, existing VM, web baseline, or assessment planning]; [exact approved target]; [private output folder].
-STEPS: Confirm the target and permissions. Follow the matching README section. Start with deterministic checks.
-GATES: Stop if authorization or isolation is missing. Do not execute suspect code, share secrets, or change production. Ask separately before any change.
-OUTPUT: List checks run, private report locations, findings, and unknowns. Do not call untested controls PASS.
-```
+| Run a complete security review | [Broader security assessment](#broader-security-assessment) | A plan for the approved scope and a record of evidence and gaps. |
 
 ## Set up once
 
@@ -91,6 +77,9 @@ Run `python3 tools/witchdog.py scan --help` before you use any of these optional
 | `--source-sast` | You want the bundled Python static analysis rules. They do not execute the source. |
 | `--dependency-db PATH` | You have a reviewed local exact-version advisory snapshot. Read `dependencies.json` for source-only matches. |
 
+See [dependency matching](docs/dependency-matching.md) for snapshot requirements and supported lockfiles.
+See [intelligence operations](docs/intelligence-operations.md#correlate-locked-dependencies-with-cisa-kev) to prioritize those results using the public feed.
+
 The baseline secret check looks at filenames, not secret values or history.
 If your reviewed checkout includes `tools/secret_scan.py`, follow [the offline secret scan instructions][secret-scan].
 Use an isolated copy and a private output folder. Never send secret evidence to a model.
@@ -99,8 +88,9 @@ Use an isolated copy and a private output folder. Never send secret evidence to 
 
 1. Copy the [pinned sample workflow](examples/witchdog-github-review.yml) into the target repository as `.github/workflows/witchdog-review.yml`.
 2. Keep `enable-ai`, `approve-code-sharing`, and `publish-comment` set to `'false'` for the first test.
-3. For that read-only test, remove `pull-requests: write` and the `github-token` input.
-4. Open an approved same-repository test PR. Verify the workflow in GitHub Actions before you enable comment publication.
+3. For the read-only test, remove `pull-requests: write`, `github-token`, and `provider-key` from the sample.
+4. Open an approved same-repository test pull request (PR).
+5. Verify the workflow in GitHub Actions before you enable comment publication.
 
 For one existing PR, use the [local CLI instructions](docs/pr-review.md#2-local-vmnuc-reviewer-same-engine) with its exact base and head commits.
 Fork PRs are skipped by the example. Do not switch to `pull_request_target` to run untrusted code.
@@ -119,7 +109,8 @@ Witch Dog does not create, connect to, or destroy VMs. To check the disposable-V
 python3 tools/witchdog.py preflight --backend hyperv
 ```
 
-Use `libvirt` for Linux KVM. `HOLD` is expected. See [disposable VM limits](docs/disposable-execution.md).
+Use `libvirt` for a Linux Kernel-based Virtual Machine (KVM) host.
+`HOLD` is expected. See [disposable VM limits](docs/disposable-execution.md).
 
 ## Web baseline
 
@@ -140,9 +131,24 @@ Read the private report. A baseline does not assess authentication, business log
 4. For Vulnerability Assessment and Penetration Testing (VAPT), follow [the engagement guide](docs/vapt-execution.md). Start with offline preflight and planning.
 5. Have an independent reviewer verify findings and keep prior findings open until retested.
 
-There is no complete one-command scan. A URL does not grant permission.
+There is no complete one-command scan. Choose the checks that match your approved scope.
+A URL does not grant permission.
 Active web testing needs a separate written approval, a private engagement, synthetic staging data, independent egress allowlisting, and verified snapshot restore.
 Do not bypass a failed precheck. Keep raw evidence private. Propose approved fixes in the target repository's own PR.
+
+## Optional: use a coding agent
+
+Use the commands above without an agent, or give this prompt to an approved coding agent.
+Replace the bracketed fields with your choices. Do not paste credentials, raw logs, or private evidence.
+
+```text
+GOAL: Run the selected Witch Dog workflow and summarize its results.
+INPUT: Read AGENTS.md and README.md in my trusted Witch Dog checkout.
+SCOPE: [selected task from the README]; [exact approved target]; [private output folder].
+STEPS: Confirm the scope and permissions. Follow the matching README section. Start with deterministic checks.
+GATES: Stop if authorization or isolation is missing. Do not execute suspect code, share secrets, or change production. Ask separately before any change.
+OUTPUT: List the checks run, private report locations, findings, and unknowns. Do not mark untested controls PASS.
+```
 
 [secret-scan]: https://github.com/gabalmighty/witchdog/blob/d4b2c33ace4027e0bdbdd544cab6a7b75185a9c2/docs/secret-scanning.md
 

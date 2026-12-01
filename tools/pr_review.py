@@ -19,7 +19,7 @@ from pathlib import Path
 
 VERSION = "0.1.0"
 RE_SHA = re.compile(r"^[0-9a-fA-F]{40}$")
-RE_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+RE_HUNK = re.compile(r"^@@ -[0-9]+(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@")
 RE_DIFF = re.compile(r"^diff --git a/(.*?) b/(.*)$")
 RE_SECRET = re.compile(
     r"(?i)(?:\b(?:password|passwd|api[_-]?key|secret|token|client_secret|"
@@ -83,12 +83,18 @@ def redact(line: str) -> str:
                   "[REDACTED TOKEN]", line)[:600]
 
 def git(repo: Path, args: list[str], *, max_output: int = MAX_DIFF + 1) -> bytes:
-    cmd = ["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null",
-           "-c", "diff.external=", *args]
+    cmd = ["git", "--no-replace-objects", "-C", str(repo), "-c", "core.hooksPath=/dev/null",
+           "-c", "core.fsmonitor=false", "-c", "diff.external=", *args]
+    # Disallow transports as a backstop on Git versions without
+    # GIT_NO_LAZY_FETCH. The reviewer expects all objects to be local.
+    env = {key: val for key, val in os.environ.items()
+           if key.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR"}}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_OPTIONAL_LOCKS="0",
+               GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
     try:
         run = subprocess.run(cmd, check=False, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, timeout=30,
-                             env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+                              env=env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ValueError("Git command failed or timed out") from exc
     if run.returncode != 0 or len(run.stdout) > max_output:
@@ -110,28 +116,67 @@ def inspect_diff(raw: str, *, limit: int) -> tuple[list[dict], str, dict]:
     findings, changed_paths, packet_lines = [], set(), []
     file_name = None
     line_no = 0
-    diff_lines = raw.splitlines()
+    diff_lines = raw.removesuffix("\n").split("\n") if raw else []
     count = 0
     oversized_line = False
+    malformed = False
+    binary_paths = set()
+    old_left, new_left = 0, 0
     seen = set()
     for line in diff_lines:
-        m = RE_DIFF.match(line)
-        if m:
-            file_name = m.group(2)
-            if file_name.startswith("/") or ".." in file_name.split("/") or "\\" in file_name:
+        if line.startswith("diff --git "):
+            malformed |= bool(old_left or new_left)
+            old_left = new_left = 0
+            m = RE_DIFF.fullmatch(line)
+            file_name = m.group(2) if m else None
+            if (not file_name or file_name.startswith("/") or ".." in file_name.split("/")
+                    or "\\" in file_name or not file_name.isprintable()):
+                malformed = True
                 file_name = None
             else:
                 changed_paths.add(file_name)
-            packet_lines.append(cleaned(line, 300))
+                packet_lines.append(cleaned(line, 300))
             continue
-        h = RE_HUNK.match(line)
-        if h:
-            line_no = int(h.group(1))
-            packet_lines.append(line[:160])
+        if not file_name:
+            malformed = True
             continue
-        if line.startswith("+") and not line.startswith("+++"):
-            if file_name is None:
+        if line.startswith("Binary files ") or line == "GIT binary patch":
+            binary_paths.add(file_name)
+            packet_lines.append("[BINARY DIFF NOT REVIEWED]")
+            continue
+        if file_name in binary_paths:
+            continue
+        if line.startswith("@@"):
+            malformed |= bool(old_left or new_left)
+            h = RE_HUNK.match(line)
+            if not h or any(len(num or "") > 9 for num in h.groups()):
+                malformed = True
+                old_left = new_left = 0
                 continue
+            old_left = int(h.group(1) or "1")
+            line_no = int(h.group(2))
+            new_left = int(h.group(3) or "1")
+            if line_no == 0 and new_left:
+                malformed = True
+                old_left = new_left = 0
+            packet_lines.append(h.group(0))
+            continue
+        if line == r"\ No newline at end of file":
+            continue
+        if not (old_left or new_left):
+            if line.startswith((" ", "+", "-", "\\")) and not line.startswith(("+++ ", "--- ")):
+                malformed = True
+            continue
+        prefix = line[:1]
+        if ((prefix not in (" ", "+", "-")) or
+                (prefix in (" ", "-") and not old_left) or
+                (prefix in (" ", "+") and not new_left)):
+            malformed = True
+            old_left = new_left = 0
+            continue
+        old_left -= prefix in (" ", "-")
+        new_left -= prefix in (" ", "+")
+        if prefix == "+":
             value = line[1:]
             if len(value) > 600:
                 oversized_line = True
@@ -165,17 +210,12 @@ def inspect_diff(raw: str, *, limit: int) -> tuple[list[dict], str, dict]:
             else:
                 packet_lines.append("+" + redact(value))
             line_no += 1
-        elif line.startswith("-") and not line.startswith("---"):
-            if file_name and RE_HIGH_RISK_NAME.search(file_name):
-                packet_lines.append("-[REDACTED SENSITIVE FILE CONTENT]")
-            else:
-                packet_lines.append("-" + redact(line[1:]))
-        elif line.startswith(" ") or line.startswith("\\"):
-            packet_lines.append(" " + redact(line[1:]))
-            if line.startswith(" "):
-                line_no += 1
         else:
-            packet_lines.append(cleaned(line, 350))
+            value = "[REDACTED SENSITIVE FILE CONTENT]" if RE_HIGH_RISK_NAME.search(file_name) else redact(line[1:])
+            packet_lines.append(prefix + value)
+            if prefix == " ":
+                line_no += 1
+    malformed |= bool(old_left or new_left)
     for path in sorted(changed_paths):
         if RE_HIGH_RISK_NAME.search(path):
             findings.append({
@@ -194,6 +234,7 @@ def inspect_diff(raw: str, *, limit: int) -> tuple[list[dict], str, dict]:
         "paths": len(changed_paths), "added_lines_inspected": count,
         "packet_truncated": len(packet) > limit or oversized_line,
         "oversized_added_line": oversized_line, "diff_lines": len(diff_lines),
+        "malformed_or_unsupported_diff": malformed, "binary_paths_not_reviewed": len(binary_paths),
     }
 
 def write(path: Path, data: str) -> None:
@@ -222,7 +263,7 @@ def deterministic_md(doc: dict) -> str:
         "- Policy SHA-256: %s (source: %s)" % (doc["policy_sha256"][:16], doc["policy_source"]),
         "- Files observed: %d; added lines inspected: %d" %
           (coverage["paths"], coverage["added_lines_inspected"]),
-        "- Coverage: %s" % ("PARTIAL / DIFF TRUNCATED" if doc["status"] != "REVIEWED" else
+        "- Coverage: %s" % ("PARTIAL / SEE INSPECTION COVERAGE" if doc["status"] != "REVIEWED" else
                            "BOUNDED_DIFF_REVIEW"),
         "- AI: NOT_RUN (until separately invoked)",
         "",
@@ -255,7 +296,9 @@ def inspect(repo: Path, base: str, head: str, output: Path, *,
     common = git(repo, ["merge-base", base, head], max_output=256).decode().strip()
     if not RE_SHA.fullmatch(common):
         raise ValueError("Could not establish trusted merge base")
-    diff = git(repo, ["diff", "--no-ext-diff", "--no-color", "--unified=2",
+    diff = git(repo, ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=2",
+                      "--src-prefix=a/", "--dst-prefix=b/",
+                      "--output-indicator-new=+", "--output-indicator-old=-", "--output-indicator-context= ",
                       "--diff-filter=ACMRT", common, head, "--"],
                max_output=MAX_DIFF).decode("utf-8", errors="replace")
     findings, packet, coverage = inspect_diff(diff, limit=diff_budget)
@@ -289,7 +332,11 @@ def inspect(repo: Path, base: str, head: str, output: Path, *,
         "repository_private": repo_private,
         "policy_sha256": hashlib.sha256(combined_policy).hexdigest(),
         "policy_source": policy_source,
-        "status": "PARTIAL" if coverage["packet_truncated"] or policy_source in ("PINNED_BUNDLED_FALLBACK", "UNKNOWN_POLICY_SOURCE") else "REVIEWED",
+        "status": "PARTIAL" if (
+            coverage["packet_truncated"] or coverage["malformed_or_unsupported_diff"]
+            or coverage["binary_paths_not_reviewed"]
+            or policy_source in ("PINNED_BUNDLED_FALLBACK", "UNKNOWN_POLICY_SOURCE")
+        ) else "REVIEWED",
         "coverage": coverage, "findings": findings,
         "ai_status": "NOT_RUN", "review_type": "CHANGED_LINES_ONLY",
         "limits": ["Unresolved runtime/authz/tenant context remains UNKNOWN",
