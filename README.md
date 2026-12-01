@@ -51,7 +51,8 @@ For a machine-only run, create an empty local directory named `approved-empty` n
 python3 tools/witchdog.py scan --root ../approved-empty --output .witchdog/machine-01
 ```
 
-Add `--host-inventory` for deeper local Windows or Linux checks if `scan --help` lists that option.
+Add `--host-inventory` only if you have approval to inventory this local Windows or Linux host.
+See [local host inventory](docs/operations.md#opt-in-local-host-inventory) for coverage and limits.
 No repositories were requested, so a no-Git-roots gap and exit code `2` are expected.
 Open `report.md` and `scan.json` in `.witchdog/machine-01` for the host results.
 If you suspect active compromise, stop and use a [trusted incident response machine](docs/developer-incident-response.md).

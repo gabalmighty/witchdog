@@ -18,7 +18,68 @@ The baseline scanner does not change source files or scan remote hosts.
 
 Dockerfile F06 checks each declared base image. A pinned digest is only source evidence.
 
+See [source configuration checks](source-controls.md) for rule coverage, limits, and optional Python static analysis.
+
 An E01 filename check is not a content or history secret scan. It must remain UNKNOWN until a trusted scanner verifies those surfaces.
+
+## Opt-in local host inventory
+
+Get approval for the current host before you add `--host-inventory`.
+
+Run from a trusted Witch Dog checkout with an unprivileged account.
+
+Use this option only on a trusted operating system with local system paths.
+
+Linux:
+
+    python3 tools/witchdog.py scan --root .. --output .witchdog/runs --host-inventory
+
+Windows:
+
+    py -3 tools/witchdog.py scan --root .. --output .witchdog/runs --host-inventory
+
+`--root` limits the repository scan. It does not select the host or change the host inventory paths.
+
+Windows checks:
+
+- Count visible Win32 services and running Win32 services through the local Service Control Manager.
+- Count IPv4 and IPv6 TCP listeners and UDP endpoints through the local IP Helper API.
+- Count visible files in the local Task Scheduler store. This check requires 64-bit Python.
+- Read stored firewall enable flags for domain, private and public profiles.
+- Read the Windows build, update build revision and servicing reboot marker.
+- Check the current token for elevation and check for two Hyper-V registry markers.
+
+The Windows report does not identify task actions, effective firewall rules, missing updates or guest systems.
+
+Linux checks:
+
+- Count visible processes and local IPv4 and IPv6 binds in the current namespaces.
+- Read an allowlisted vendor ID and numeric version. Count installed records in the Debian package database.
+- Report selected NGINX builds and count module files. Fingerprint the local executable at `/usr/sbin/nginx` without running it.
+- Count regular files in selected systemd, cron and sudoers directories. Read the sudoers file owner and mode.
+- Hash fixed SSH host public-key files into SHA-256 fingerprints. Keep these fingerprints in private storage.
+- Check the Debian reboot marker, container markers and current collector privilege.
+
+The Linux report does not establish systemd runtime state, effective sudo grants or keys served by SSH.
+Other package databases, missing updates and vendor backports remain unverified.
+
+Both collectors use local operating-system interfaces. They do not launch commands or query network targets, guests or cluster APIs.
+They do not collect command lines, credentials, private keys or user SSH keys.
+Reports omit raw addresses, process identifiers, service names, task names and raw key material.
+
+Inventory has a ten-second collection budget checked between operations. A blocked operating-system call can outlast it.
+Each table, directory and package scan has a limit of 10,000 rows or entries.
+Network tables have a one MiB byte limit. The Debian package database and NGINX binary have an eight MiB limit each.
+The Windows service buffer is 256 KiB. Task directory traversal stops beyond eight levels.
+Linux file reads do not follow symbolic links. Windows task traversal skips reparse points and rejects redirected task roots.
+
+Each check records `HOST_OBSERVED` for collected metadata or `UNKNOWN` for unavailable or incomplete evidence.
+Check `host.inventory` in `scan.json` or the **Local host inventory** section in `report.md`.
+The scan exit code continues to describe repository coverage. Read the inventory rows for host coverage.
+
+Non-loopback TCP binds on ports 5173–5179 are a Vite hint. They do not identify Vite or demonstrate reachability.
+An NGINX package record or executable path does not identify the active binary or loaded modules.
+The deployed runtime remains `UNKNOWN`. No host inventory row carries `LIVE_VERIFIED`.
 
 ## Developer malware checks
 
@@ -30,7 +91,10 @@ It checks exact npm package versions in local package-lock.json files.
 
 It checks known home loader filenames but does not read their contents.
 
-Remote Git branches, historical objects, running processes and persistence remain NOT_INSPECTED.
+The [optional offline Git provenance check](offline-git-provenance.md) inspects selected staged blobs and cached Git tips.
+It reports unreachable object metadata. It does not scan historical contents or inspect live remote branches.
+
+These malware checks do not inspect running processes or hidden persistence.
 
 If a machine is suspected to be infected, use [incident response](developer-incident-response.md).
 
