@@ -54,6 +54,9 @@ Do not run a command when the operating-system permission is missing.
 
 Source changes need separate operator approval.
 
+For a manual review handoff, use the [local fix handoff guide](docs/fix-handoff.md).
+The receipt records evidence. It gives no authority to edit or publish source.
+
 Create a branch in each affected target repository.
 
 Change only the approved source files. Run safe tests in isolation.
