@@ -89,10 +89,9 @@ Use an isolated copy and a private output folder. Never send secret evidence to 
 ## GitHub pull request review
 
 1. Copy the [pinned sample workflow](examples/witchdog-github-review.yml) into the target repository as `.github/workflows/witchdog-review.yml`.
-2. Keep `enable-ai`, `approve-code-sharing`, and `publish-comment` set to `'false'` for the first test.
-3. For the read-only test, remove `pull-requests: write`, `github-token`, and `provider-key` from the sample.
-4. Open an approved same-repository test pull request (PR).
-5. Verify the workflow in GitHub Actions before you enable comment publication.
+2. Keep `enable-ai`, `approve-code-sharing`, and `publish-comment` set to `'false'` for the read-only test.
+3. Open an approved same-repository test pull request (PR).
+4. Verify the workflow in GitHub Actions before you [enable comment publication](docs/pr-review.md#1-fastest-github-adoption).
 
 For one existing PR, use the [local CLI instructions](docs/pr-review.md#2-local-vmnuc-reviewer-same-engine) with its exact base and head commits.
 Fork PRs are skipped by the example. Do not switch to `pull_request_target` to run untrusted code.

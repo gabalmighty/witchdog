@@ -1,6 +1,7 @@
 """Synthetic integration and adversarial tests for Witch Dog PR reviewer."""
 import copy
 import importlib.util
+import io
 import json
 import os
 import re
@@ -10,6 +11,9 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import urllib.request
+import urllib.response
+from email.message import Message
 from pathlib import Path
 from unittest import mock
 
@@ -50,6 +54,15 @@ def repo_fixture(temp):
     git(repo, "commit", "-qm", "add unsafe fixture")
     head = git(repo, "rev-parse", "HEAD")
     return repo, base, head
+
+def publication_fixture(out):
+    head, base = "a" * 40, "b" * 40
+    (out / "inspection.json").write_text(json.dumps({
+        "head": head, "base": base, "status": "REVIEWED",
+    }), encoding="utf-8")
+    (out / "review.md").write_text(publish.MARKER + "\n## Findings\n", encoding="utf-8")
+    return {"state": "open", "head": {"sha": head, "repo": {"full_name": "owner/repo"}},
+            "base": {"sha": base}}
 
 class ReviewTests(unittest.TestCase):
     def test_diff_rules_and_secret_redaction(self):
@@ -358,21 +371,69 @@ class ReviewTests(unittest.TestCase):
     def test_publisher_rejects_stale_pr(self):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp)
-            (out / "inspection.json").write_text(json.dumps({
-                "head":"a"*40, "status":"REVIEWED"}))
-            (out / "review.md").write_text(publish.MARKER + "\n## Findings\n")
-            with mock.patch.object(publish, "api", return_value={
-                "state":"open", "head":{"sha":"b"*40,"repo":{"full_name":"owner/repo"}}
-            }) as fn:
+            current = publication_fixture(out)
+            current["head"]["sha"] = "c" * 40
+            with mock.patch.object(publish, "api", return_value=current) as fn:
                 with self.assertRaises(ValueError):
                     publish.publish("owner/repo", 12, "a"*40, out, token="LONG_FAKE_TEST_TOKEN")
                 self.assertEqual(fn.call_count, 1)
 
+    def test_publisher_rechecks_pr_immediately_before_write(self):
+        repo, pr, token = "owner/repo", 12, "LONG_FAKE_TEST_TOKEN"
+        pull = mock.call("GET", repo, "pulls/12", token)
+        comments = mock.call("GET", repo, "issues/12/comments?per_page=100&page=1", token)
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            current = publication_fixture(out)
+            changed_prs = {
+                "base": {"base": {"sha": "c" * 40}},
+                "head": {"head": {**current["head"], "sha": "c" * 40}},
+                "fork": {"head": {**current["head"], "repo": {"full_name": "fork/repo"}}},
+                "closed": {"state": "closed"},
+            }
+            for name, change in changed_prs.items():
+                with self.subTest(change=name):
+                    with mock.patch.object(publish, "api",
+                                           side_effect=[current, [], {**current, **change}]) as fn:
+                        with self.assertRaises(ValueError):
+                            publish.publish(repo, pr, "a" * 40, out, token=token)
+                    self.assertEqual(fn.call_args_list, [pull, comments, pull])
+
+            with mock.patch.object(publish, "api",
+                                   side_effect=[current, [], current, {"id": 24}]) as fn:
+                result = publish.publish(repo, pr, "a" * 40, out, token=token)
+            self.assertEqual(result["operation"], "CREATED")
+            self.assertEqual(result["comment_id"], 24)
+            self.assertEqual(fn.call_args_list[:3], [pull, comments, pull])
+            self.assertEqual(fn.call_args.args[:4], ("POST", repo, "issues/12/comments", token))
+
+    def test_publisher_rejects_api_redirect_at_first_response(self):
+        url = "https://api.github.com/repos/owner/repo/pulls/12"
+        headers = Message()
+        headers["Location"] = "https://example.invalid/redirect"
+        with urllib.response.addinfourl(io.BytesIO(), headers, url, 302) as response:
+            response.msg = "Found"
+            with mock.patch.object(urllib.request.HTTPSHandler, "https_open",
+                                   side_effect=[response]) as send:
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    publish.api("GET", "owner/repo", "pulls/12", "LONG_FAKE_TEST_TOKEN")
+        self.assertEqual(error.exception.code, 302)
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[0].full_url, url)
+
     def test_sample_workflow_safety_contract(self):
         manifest = (ROOT / "action.yml").read_text("utf-8")
         example = (ROOT / "examples" / "witchdog-github-review.yml").read_text("utf-8")
+        guide = (ROOT / "docs" / "pr-review.md").read_text("utf-8")
+        pin = re.search(r"uses: gabalmighty/witchdog@[0-9a-f]{40}(?=\s|$)", example)
+        self.assertIsNotNone(pin)
+        self.assertIn(pin.group(), guide)
         self.assertIn("persist-credentials: false", manifest)
-        self.assertIn("pull-requests: write", example)
+        self.assertIn("contents: read", example)
+        self.assertNotRegex(example, r"(?m)^\s+pull-requests:\s*write\s*$")
+        self.assertNotIn("secrets.", example)
+        for flag in ("enable-ai", "approve-code-sharing", "publish-comment"):
+            self.assertIn(f"{flag}: 'false'", example)
         self.assertNotIn("pull_request_target:", example)
         self.assertIn("head.repo.full_name == github.repository", example)
         self.assertIn("npm install --global @opencode/cli@2.3.2", manifest)

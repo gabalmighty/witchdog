@@ -10,7 +10,13 @@ Inside the target repository create .github/workflows/witchdog-review.yml using 
 
 The sample pins a reviewed 40-character commit SHA. Keep executable code pinned to an approved Witch Dog release/commit; update that pin only through a reviewed PR. Newer checklist data can continue to refresh from the latest audited main revision without updating scripts.
 
-Recommended workflow trigger: pull_request on opened, synchronize, reopened and ready_for_review; permissions contents: read and pull-requests: write; job restricted to PRs created from branches in the same repository. Do not use pull_request_target with untrusted PR checkout. Fork PRs are intentionally not covered by this secret-bearing example; use a separate manual review or a fork-safe secretless workflow.
+The sample uses `pull_request` for `opened`, `synchronize`, `reopened`, and `ready_for_review` events.
+The job runs only for branches in the same repository.
+The sample starts with `contents: read` and disables AI and comment publication.
+To enable publication, add `pull-requests: write` to the workflow permissions and set `publish-comment: 'true'`.
+The publisher uses the workflow's GitHub token.
+Do not use `pull_request_target` with an untrusted checkout.
+Use a manual review or a separate secretless workflow for fork PRs.
 
 For public code, and with accepted provider data terms, set enable-ai: 'true' and approve-code-sharing: 'true'. Choose a currently available free model with opencode models. No provider API key is required when that model is available without authentication. The model in the sample is only a starting selection: free catalogs and quotas change. If the model requires a key, create WITCHDOG_PROVIDER_KEY under repository Settings > Secrets and variables > Actions and pass it via the Action input. Never commit secrets to workflow YAML.
 
@@ -38,7 +44,11 @@ Supply optional provider credentials via process environment WITCHDOG_PROVIDER_K
 
 The convenience scripts examples/witchdog-local.sh and examples/witchdog-local.ps1 use environment variables for model, mode, paths and output. They do not install background services or schedule tasks. Your existing CI/cron runner can invoke them.
 
-For optional PR comment publication, use a separate narrowly credentialed process invoking tools/pr_publish.py with GITHUB_TOKEN, repository, PR number, expected HEAD SHA and report directory. It checks PR state/HEAD and updates only the Actions bot's own marked comment. Local PAT-based publication may create a new comment instead of updating one, because the updater deliberately avoids editing other users' comments.
+For optional PR comment publication, run `tools/pr_publish.py` in a separate process with a scoped `GITHUB_TOKEN`.
+Supply the repository, PR number, expected head SHA, and report directory.
+The publisher checks the PR state and report's base and head SHAs again before writing.
+It rejects GitHub API redirects and updates only a marked comment from the GitHub Actions bot.
+A local personal access token may create a new comment because the publisher cannot identify its previous comments as bot comments.
 
 ## 3. Execution architecture
 

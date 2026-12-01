@@ -6,7 +6,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 concurrency:
   group: witchdog-pr-${{ github.event.pull_request.number }}
@@ -26,8 +25,6 @@ jobs:
           approve-code-sharing: 'false' # set true only with client/public code approval
           model: opencode-go/hy4-flash-free # check free-model availability
           provider: auto
-          provider-key: ${{ secrets.WITCHDOG_PROVIDER_KEY }} # optional for free models
-          github-token: ${{ github.token }}
           policy-ref: main # latest checklist DATA only
           diff-budget: '30000'
-          publish-comment: 'true'
+          publish-comment: 'false' # opt in with pull-requests: write
