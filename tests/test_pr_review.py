@@ -162,6 +162,19 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn("PRIVATE_HUNK_LABEL", packet)
         self.assertNotIn("literal addition", packet)
 
+    def test_git_review_disables_transports_and_filters_environment(self):
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "SYNTHETIC_TOKEN",
+                                          "GIT_DIR": "unapproved-repository"}):
+            with mock.patch.object(review.subprocess, "run",
+                                   return_value=subprocess.CompletedProcess([], 0, b"")) as run:
+                review.git(ROOT, ["rev-parse", "HEAD"])
+        cmd, = run.call_args.args
+        env = run.call_args.kwargs["env"]
+        self.assertIn("--no-replace-objects", cmd)
+        self.assertEqual(env["GIT_ALLOW_PROTOCOL"], "")
+        self.assertNotIn("GIT_DIR", env)
+        self.assertNotIn("GITHUB_TOKEN", env)
+
     @unittest.skipUnless(shutil.which("git"), "Git executable required")
     def test_binary_commit_produces_partial_report(self):
         with tempfile.TemporaryDirectory() as temp:

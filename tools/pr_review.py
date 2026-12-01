@@ -83,12 +83,18 @@ def redact(line: str) -> str:
                   "[REDACTED TOKEN]", line)[:600]
 
 def git(repo: Path, args: list[str], *, max_output: int = MAX_DIFF + 1) -> bytes:
-    cmd = ["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null",
-           "-c", "diff.external=", *args]
+    cmd = ["git", "--no-replace-objects", "-C", str(repo), "-c", "core.hooksPath=/dev/null",
+           "-c", "core.fsmonitor=false", "-c", "diff.external=", *args]
+    # Disallow transports as a backstop on Git versions without
+    # GIT_NO_LAZY_FETCH. The reviewer expects all objects to be local.
+    env = {key: val for key, val in os.environ.items()
+           if key.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR"}}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_OPTIONAL_LOCKS="0",
+               GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
     try:
         run = subprocess.run(cmd, check=False, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, timeout=30,
-                             env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+                              env=env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ValueError("Git command failed or timed out") from exc
     if run.returncode != 0 or len(run.stdout) > max_output:
