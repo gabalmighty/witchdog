@@ -121,6 +121,9 @@ class ReportTests(unittest.TestCase):
                 reporter.produce(scope_file, out)
             self.assertEqual(json.loads(summary.read_text('utf-8')), tampered)
             summary.write_text(json.dumps(normalized), encoding='utf-8')
+            vapt.write_private(out, 'runner-receipt.json', '[]')
+            with self.assertRaisesRegex(ValueError, 'RECEIPT_MANIFEST_MISMATCH'):
+                reporter.produce(scope_file, out)
             (out / 'runner-receipt.json').unlink()
             with self.assertRaisesRegex(ValueError, 'no longer matches'):
                 reporter.produce(scope_file, out)

@@ -346,25 +346,29 @@ def receipt_valid(scope: dict, digest: str, manifest: dict, output: Path) -> tup
         if receipt.is_symlink() or receipt.stat().st_size > 8192:
             return False, "RUNNER_RECEIPT_UNSAFE"
         data = json.loads(receipt.read_text("utf-8"))
-        if (data.get("schema_version") != 1 or
+        if (not isinstance(data, dict) or type(data.get("schema_version")) is not int or
+                data.get("schema_version") != 1 or
                 data.get("execution_path") != "WITCHDOG_RUNNER" or
                 data.get("engagement_id") != scope["id"] or
                 data.get("scope_sha256") != digest or
                 data.get("plan_sha256") != manifest.get("plan_sha256") or
-                data.get("precheck_exit_code") != 0 or
-                data.get("autorun_exit_code") not in (0, 2) or
+                type(data.get("precheck_exit_code")) is not int or data["precheck_exit_code"] != 0 or
+                type(data.get("autorun_exit_code")) is not int or data["autorun_exit_code"] not in (0, 2) or
+                type(manifest.get("precheck_exit_code")) is not int or manifest["precheck_exit_code"] != 0 or
+                type(manifest.get("exit_code")) is not int or
                 manifest.get("execution_path") != "WITCHDOG_RUNNER" or
-                manifest.get("execution_state") not in ("COMPLETE", "COMPLETE_WITH_WARNINGS") or
+                manifest.get("execution_state") != (
+                    "COMPLETE" if data["autorun_exit_code"] == 0 else "COMPLETE_WITH_WARNINGS") or
                 manifest.get("exit_code") != data.get("autorun_exit_code")):
             return False, "RECEIPT_MANIFEST_MISMATCH"
-        if not plan.is_file() or sha256(plan.read_bytes()) != data.get("plan_sha256"):
+        if plan.is_symlink() or not plan.is_file() or sha256(plan.read_bytes()) != data.get("plan_sha256"):
             return False, "PLAN_DIGEST_MISMATCH"
         if (not report.is_file() or report.is_symlink() or
                 report.stat().st_size > MAX_ZAP_REPORT or
                 sha256(report.read_bytes()) != data.get("report_sha256")):
             return False, "REPORT_DIGEST_MISMATCH"
         return True, "WITCHDOG_RUNNER_RECEIPT_MATCHED"
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, RecursionError):
         return False, "RECEIPT_INVALID"
 
 
