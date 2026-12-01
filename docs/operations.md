@@ -78,6 +78,8 @@ Run source review, CI tests, and comment publication in separate stages.
 
 Keep secrets away from the model worker.
 
+Use the [optional offline E01 scanner](secret-scanning.md) for approved local content inspection.
+
 Use read-only Git access for source inspection.
 
 ## CISA KEV fallback

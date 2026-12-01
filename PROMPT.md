@@ -36,6 +36,8 @@ Do not infer the running application from a source manifest.
 9. Compare protected routes with generic and legacy routes.
 10. Review token trust between connected services.
 11. Check secrets, install scripts, Git hooks, and CI rules.
+    Use the optional E01 scanner only with approval for an isolated local copy.
+    Follow the [E01 limits and report rules](docs/secret-scanning.md).
 12. Rank findings by verified impact and exposure.
 13. Record missing evidence as UNKNOWN.
 14. Prepare a fix and regression plan.
@@ -90,6 +92,8 @@ Return the host classification and each repository tested.
 For each finding, give the control, evidence class, affected path, and risk.
 
 Separate source findings from verified running application evidence.
+
+Keep `SOURCE_SECRET_SCAN` evidence in a private local report. Record each scope and its coverage gaps.
 
 List missing permissions, test limits, and unresolved questions.
 
