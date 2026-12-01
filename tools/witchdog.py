@@ -269,13 +269,17 @@ def main():
     s.add_argument("--root", type=Path, required=True)
     s.add_argument("--output", type=Path, required=True)
     s.add_argument("--max-repos", type=int, default=25)
-    v = sub.add_parser("preflight", help="No VM is created")
+    v = sub.add_parser("preflight", help="Check supplied VM records offline")
     v.add_argument("--backend", choices=("hyperv", "libvirt"), required=True)
+    v.add_argument("--job", type=Path, help="Local job metadata JSON")
+    v.add_argument("--creation-record", type=Path, help="Local VM creation record JSON")
+    v.add_argument("--cleanup-receipt", type=Path, help="Local VM cleanup receipt JSON")
     args = p.parse_args()
     if args.action == "preflight":
-        print(json.dumps({"backend": args.backend, "host": host()["system"],
-                          "verdict": "HOLD", "vm_created": False,
-                          "reason": "Disposable VM provisioning is not implemented in v0.1"}, indent=2))
+        from vm_preflight import preflight
+
+        report = preflight(args.backend, args.job, args.creation_record, args.cleanup_receipt)
+        print(json.dumps(report, indent=2))
         return 2
     if not 1 <= args.max_repos <= 250:
         p.error("--max-repos must be between 1 and 250")
