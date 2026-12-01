@@ -130,6 +130,36 @@ After the deterministic phases, the coding agent:
 
 **Never run destructive payloads or persistence, exfiltrate production data, attack adjacent tenant systems, or auto-merge/deploy.** A valid RoE is necessary, but does not make dangerous testing automatically safe.
 
+### Check saved coverage offline
+
+Use the original operator-supplied engagement file and the private planner folder.
+Keep the command output in private storage. Add `--evidence` once for each local, sanitized evidence file to compare.
+
+```bash
+python3 tools/agent_plan.py verify --scope .witchdog/synthetic/engagement.json --out .witchdog/synthetic/plan --evidence .witchdog/synthetic/observation.txt
+```
+
+`verify` checks schema version 1 and compares the engagement, plan, and ledger by SHA-256 digest.
+It checks each saved surface against the engagement's literal path prefixes and exclusions.
+`FINDING_REPORTED` and `NO_ISSUE_FOUND` need a valid evidence digest.
+Only files named with `--evidence` are compared with those digests.
+The command reads local files and prints a summary. It leaves the ledger unchanged.
+
+| Output | Meaning |
+|---|---|
+| `LEDGER_CHECKED_UNVERIFIED` | The checked fields and bindings are consistent. No test result has independent verification. |
+| `OPEN_CANDIDATE` | The area has a reported finding. An unmatched digest or a later negative result does not close it. |
+| `UNKNOWN` | The area has no reported finding. Notes, rule-outs, and negative results do not establish coverage. |
+| `HOLD` (exit 2) | A required input could not be read or did not meet a format or binding check. |
+
+The summary counts unique combinations of surface, area, outcome, and evidence digest.
+Record counts do not measure tested controls.
+Copies of the same evidence bytes count as one matched reference.
+Compare `matched_evidence_references` with `evidence_references` to see if any references lack matching bytes.
+A digest match shows byte consistency. It does not prove who collected the evidence or which deployment it describes.
+The check cannot detect a deleted ledger entry without a separate trusted record.
+Use `area_status` for this review. The older `untested_areas` field tracks areas with ledger entries, including notes.
+
 ## What counts as high-quality VAPT
 
 | Capability | Current implementation | Verification still needed |
