@@ -5,8 +5,8 @@ on:
     - cron: "17 1 * * *" # 09:17 in Asia/Manila. Keep in sync with tools/intel_brief.py.
   workflow_dispatch:
     inputs:
-      send_test:
-        description: Send a clearly labeled synthetic Telegram test (unchecked is a dry run).
+      send_brief:
+        description: Send the latest real-data brief to Telegram (unchecked previews it in Actions).
         type: boolean
         default: false
 
@@ -25,6 +25,7 @@ jobs:
       contents: read
     outputs:
       packet: ${{ steps.compare.outputs.packet }}
+      model_packet: ${{ steps.compare.outputs.model_packet }}
       has_changes: ${{ steps.compare.outputs.has_changes }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -39,10 +40,12 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           args=()
-          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then args+=(--synthetic); fi
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then args+=(--latest); fi
           packet=$(python3 tools/intel_brief.py "${args[@]}")
           printf 'packet=%s\n' "$packet" >>"$GITHUB_OUTPUT"
-          has_changes=$(jq -r '(.choices | length) > 0' <<<"$packet")
+          model_packet=$(jq -c '.model' <<<"$packet")
+          printf 'model_packet=%s\n' "$model_packet" >>"$GITHUB_OUTPUT"
+          has_changes=$(jq -r '(.model.choices | length) > 0' <<<"$packet")
           printf 'has_changes=%s\n' "$has_changes" >>"$GITHUB_OUTPUT"
 
   model:
@@ -66,7 +69,7 @@ jobs:
         continue-on-error: true
         shell: bash
         env:
-          BRIEF_PACKET: ${{ needs.facts.outputs.packet }}
+          BRIEF_PACKET: ${{ needs.facts.outputs.model_packet }}
         run: bash tools/intel_brief_model.sh
 
   deliver:
@@ -83,6 +86,7 @@ jobs:
           MODEL_RAN: ${{ needs.facts.outputs.has_changes }}
         run: |
           python3 - <<'PY'
+          import html
           import json
           import os
           import pathlib
@@ -90,21 +94,24 @@ jobs:
 
           packet = json.loads(os.environ["BRIEF_PACKET"])
           choice = os.environ["CHOICE"]
-          lead = packet["choices"].get(choice) if choice in {"kev", "catalog", "news"} else None
+          lead = packet["model"]["choices"].get(choice) if choice in {"kev", "catalog", "news"} else None
           run_id = os.environ["GITHUB_RUN_ID"]
           if not re.fullmatch(r"[0-9]+", run_id):
               raise SystemExit("Invalid run ID.")
           url = f"https://github.com/gabalmighty/witchdog/actions/runs/{run_id}"
-          lines = packet["brief"].splitlines()
+          sections = [packet["header"]]
           if lead:
-              lines.insert(1, lead)
-          lines.extend(["", url])
-          message = "\n".join(lines)
+              sections.append("<b>At a glance</b>\n" + html.escape(lead))
+          sections.extend(packet["sections"])
+          sections.append(f'<a href="{url}">View GitHub Actions run</a>')
+          message = "\n\n".join(sections)
+          if not 1 <= len(message.encode("utf-16-le")) // 2 <= 3800:
+              raise SystemExit("Telegram brief is outside the allowed size.")
           pathlib.Path(os.environ["RUNNER_TEMP"], "witchdog-telegram-message.txt").write_text(
               message, encoding="utf-8"
           )
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              print("\n\n".join(lines), file=summary)
+              print("<p>" + message.replace("\n", "<br>") + "</p>", file=summary)
               status = "Qwen3 8B selected the lead." if lead else (
                   "Model unavailable or output rejected. Used verified facts only."
                   if os.environ["MODEL_RAN"] == "true" else "No changes. Model skipped."
@@ -112,12 +119,12 @@ jobs:
               print(f"\n{status}", file=summary)
           PY
       # Do not grant Telegram credentials to the facts job or OpenCode.
-      # Re-runs do not send again. Use a new manual test to check delivery.
+      # Re-runs do not send again. Use a new manual dispatch to send the latest brief.
       - name: Send one Telegram message
         if: >-
           github.run_attempt == 1 &&
           ((github.event_name == 'schedule' && needs.facts.outputs.has_changes == 'true') ||
-          (github.event_name == 'workflow_dispatch' && inputs.send_test))
+          (github.event_name == 'workflow_dispatch' && inputs.send_brief))
         shell: bash
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -138,7 +145,7 @@ jobs:
           if not re.fullmatch(r"-?[0-9]{1,20}", chat_id):
               raise SystemExit("Telegram chat ID is missing or invalid. Check the Actions secret.")
           text = pathlib.Path(os.environ["RUNNER_TEMP"], "witchdog-telegram-message.txt").read_text(encoding="utf-8")
-          if not 1 <= len(text) <= 2000:
+          if not 1 <= len(text.encode("utf-16-le")) // 2 <= 3800:
               raise SystemExit("Telegram message is outside the allowed size.")
 
           class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -149,7 +156,8 @@ jobs:
           request = urllib.request.Request(
               f"https://api.telegram.org/bot{token}/sendMessage",
               data=json.dumps({
-                  "chat_id": chat_id, "text": text, "link_preview_options": {"is_disabled": True},
+                  "chat_id": chat_id, "text": text, "parse_mode": "HTML",
+                  "link_preview_options": {"is_disabled": True},
               }).encode("utf-8"),
               headers={"Content-Type": "application/json"},
               method="POST",
