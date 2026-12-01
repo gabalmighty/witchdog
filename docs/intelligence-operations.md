@@ -89,6 +89,8 @@ The workflow also has a manual trigger.
 
 A push to main starts the feed job when its source files change.
 
+Use the [local review candidate validator](advisory-review-candidates.md) before considering any advisory notes.
+
 ### Scheduled delivery and PR checks — December 1, 2026
 
 [Scheduled run 46565402174](https://github.com/gabalmighty/witchdog/actions/runs/46565402174) passed on `main`.
