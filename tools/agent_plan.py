@@ -23,6 +23,20 @@ OUTCOMES = {"NO_ISSUE_FOUND", "FINDING_REPORTED", "NEEDS_FOLLOWUP",
             "NOT_APPLICABLE", "RULED_OUT"}
 REASON_LIMIT = 300
 MAX_EVIDENCE = 1_000_000
+MAX_LEDGER_BYTES = 2_000_000
+MAX_ENTRIES = 200
+UNVERIFIED = "EVIDENCE_RECORDED_NOT_INDEPENDENTLY_VERIFIED"
+EVIDENCE_OUTCOMES = ("NO_ISSUE_FOUND", "FINDING_REPORTED")
+
+
+def read_bounded(path: Path, limit: int) -> bytes:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Expected a regular file")
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if not 0 < len(data) <= limit:
+        raise ValueError("File is empty or over budget")
+    return data
 
 
 def manifest(scope_file: Path) -> tuple[dict, dict]:
@@ -106,9 +120,12 @@ def record(output: Path, surface: str, area: str, outcome: str, *,
     ledger_path = out / "coverage.json"
     if not plan_path.is_file() or not ledger_path.is_file():
         raise ValueError("Plan and coverage ledger are missing")
-    plan_data = plan_path.read_bytes()
-    plan = json.loads(plan_data.decode("utf-8"))
-    ledger = json.loads(ledger_path.read_text("utf-8"))
+    plan_data = read_bounded(plan_path, MAX_LEDGER_BYTES)
+    plan = json.loads(plan_data.decode("utf-8"), object_pairs_hook=unique_json_keys)
+    ledger = json.loads(read_bounded(ledger_path, MAX_LEDGER_BYTES).decode("utf-8"),
+                        object_pairs_hook=unique_json_keys)
+    if not isinstance(plan, dict) or not isinstance(ledger, dict) or not isinstance(ledger.get("entries"), list):
+        raise ValueError("Invalid plan or coverage ledger")
     if (ledger.get("engagement_id") != plan.get("engagement_id") or
             ledger.get("plan_sha256") != hashlib.sha256(plan_data).hexdigest()):
         raise ValueError("Coverage ledger and plan digest mismatch")
@@ -124,19 +141,16 @@ def record(output: Path, surface: str, area: str, outcome: str, *,
         raise ValueError("Rule out / not applicable needs a reason")
     evidence_hash = None
     if evidence_path is not None:
-        if (evidence_path.is_symlink() or not evidence_path.is_file()
-                or not 0 < evidence_path.stat().st_size <= MAX_EVIDENCE):
-            raise ValueError("Evidence must be a bounded regular file")
-        evidence_hash = hashlib.sha256(evidence_path.read_bytes()).hexdigest()
-    if outcome in ("NO_ISSUE_FOUND", "FINDING_REPORTED") and evidence_hash is None:
+        evidence_hash = hashlib.sha256(read_bounded(evidence_path, MAX_EVIDENCE)).hexdigest()
+    if outcome in EVIDENCE_OUTCOMES and evidence_hash is None:
         raise ValueError("A finding or negative result needs an evidence file")
-    if len(ledger.get("entries", [])) >= 200:
+    if len(ledger.get("entries", [])) >= MAX_ENTRIES:
         raise ValueError("Coverage ledger entry limit reached")
     entry = {
         "surface": surface, "area": area, "outcome": outcome,
         "evidence_sha256": evidence_hash, "reason": reason,
         "timestamp_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "verification": "EVIDENCE_RECORDED_NOT_INDEPENDENTLY_VERIFIED",
+        "verification": UNVERIFIED,
     }
     ledger["entries"].append(entry)
     ledger["untested_areas"] = [
@@ -144,6 +158,71 @@ def record(output: Path, surface: str, area: str, outcome: str, *,
     ]
     write_private(out, "coverage.json", json.dumps(ledger, indent=2) + "\n")
     return entry
+
+
+def unique_json_keys(pairs: list[tuple[str, object]]) -> dict:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Duplicate JSON key in plan or ledger")
+    return obj
+
+
+def verify(scope_file: Path, output: Path, evidence_paths: tuple[Path, ...] = ()) -> dict:
+    """Check saved bindings and evidence bytes without attesting a test or closing findings."""
+    scope, expected_plan = manifest(scope_file)
+    plan_data = read_bounded(output / "plan.json", MAX_LEDGER_BYTES)
+    ledger_data = read_bounded(output / "coverage.json", MAX_LEDGER_BYTES)
+    plan = json.loads(plan_data.decode("utf-8"), object_pairs_hook=unique_json_keys)
+    ledger = json.loads(ledger_data.decode("utf-8"), object_pairs_hook=unique_json_keys)
+    for obj in (plan, ledger):
+        if (not isinstance(obj, dict) or type(obj.get("schema_version")) is not int
+                or obj["schema_version"] != 1 or obj.get("engagement_id") != scope["id"]):
+            raise ValueError("Unexpected plan or coverage ledger schema or engagement")
+    if plan != expected_plan:
+        raise ValueError("Plan does not match the supplied engagement")
+    if ledger.get("plan_sha256") != hashlib.sha256(plan_data).hexdigest():
+        raise ValueError("Coverage ledger and plan digest mismatch")
+
+    entries = ledger.get("entries")
+    if not isinstance(entries, list) or len(entries) > MAX_ENTRIES:
+        raise ValueError("Invalid coverage ledger entries")
+    if len(evidence_paths) > MAX_ENTRIES:
+        raise ValueError("Too many evidence files")
+
+    records = set()
+    evidence_hashes = set()
+    area_status = dict.fromkeys(AREAS, "UNKNOWN")
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("verification") != UNVERIFIED:
+            raise ValueError("Invalid coverage entry or verification claim")
+        surface = path_check(entry.get("surface"))
+        if not within(surface, scope["allowed"]) or within(surface, scope["forbidden"]):
+            raise ValueError("Coverage entry is outside the supplied engagement")
+        area, outcome = entry.get("area"), entry.get("outcome")
+        if area not in AREAS or not isinstance(outcome, str) or outcome not in OUTCOMES:
+            raise ValueError("Unknown risk area or outcome")
+        evidence_hash = entry.get("evidence_sha256")
+        if evidence_hash is not None:
+            if not isinstance(evidence_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", evidence_hash):
+                raise ValueError("Invalid evidence digest")
+            evidence_hashes.add(evidence_hash)
+        elif outcome in EVIDENCE_OUTCOMES:
+            raise ValueError("A finding or negative result needs an evidence digest")
+        records.add((surface, area, outcome, evidence_hash))
+        if outcome == "FINDING_REPORTED":
+            area_status[area] = "OPEN_CANDIDATE"
+
+    supplied_hashes = {
+        hashlib.sha256(read_bounded(path, MAX_EVIDENCE)).hexdigest()
+        for path in evidence_paths
+    }
+    return {
+        "status": "LEDGER_CHECKED_UNVERIFIED",
+        "area_status": area_status,
+        "unique_records": len(records),
+        "evidence_references": len(evidence_hashes),
+        "matched_evidence_references": len(evidence_hashes & supplied_hashes),
+    }
 
 
 def main(argv=None) -> int:
@@ -159,19 +238,25 @@ def main(argv=None) -> int:
     add.add_argument("--outcome", required=True, choices=sorted(OUTCOMES))
     add.add_argument("--evidence", type=Path)
     add.add_argument("--reason", default="")
+    check = sub.add_parser("verify", help="Check saved coverage without attesting a test")
+    check.add_argument("--scope", type=Path, required=True)
+    check.add_argument("--out", type=Path, required=True)
+    check.add_argument("--evidence", type=Path, action="append", default=[])
     args = parser.parse_args(argv)
     try:
         if args.command == "init":
             result = init(args.scope, args.out)
             print(json.dumps({"status": "PLAN_CREATED", "tasks": len(result["intents"]),
                               "requests_sent": 0}))
-        else:
+        elif args.command == "record":
             result = record(args.out, args.surface, args.area, args.outcome,
                             evidence_path=args.evidence, reason=args.reason)
             print(json.dumps({"status": "RECORDED", "area": result["area"],
                               "outcome": result["outcome"]}))
+        else:
+            print(json.dumps(verify(args.scope, args.out, tuple(args.evidence))))
         return 0
-    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, TypeError, RecursionError) as exc:
         print(json.dumps({"status": "HOLD", "reason": type(exc).__name__}), file=sys.stderr)
         return 2
 
