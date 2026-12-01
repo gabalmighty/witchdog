@@ -81,6 +81,18 @@ python3 tools/vapt.py ingest --scope .witchdog/vapt/my-engagement/engagement.jso
 
 A raw ZAP report can contain sensitive request data. Never publish it or send it to an unapproved model. The ingest tool saves bounded alert names and counts without raw URLs or payloads. Review each candidate independently.
 
+### Carry forward prior findings
+
+Save `prior-open-findings.json` beside the stage reports in the private run folder.
+Use schema version 1. Set `engagement_id` and `scope_sha256` to the values in the current run manifest.
+Set `open_findings` to a list of objects with `id` and `severity` only.
+Use opaque IDs such as `F-42`. Accepted severities are `CRITICAL`, `HIGH`, `MEDIUM`, `LOW` and `INFO`.
+Do not add names, route details, credentials or reproduction data.
+
+The assessment lists each imported item as `OPEN_PENDING_INDEPENDENT_RETEST`.
+It cannot close prior findings. Record independent retests in the private register before removing items.
+No register means the assessment cannot check historical findings.
+
 ### 5. Run synthetic authorization checks
 
 Configure `role_token_env` in the private scope, e.g.:

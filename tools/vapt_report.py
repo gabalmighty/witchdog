@@ -6,12 +6,16 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
 from vapt import load_scope, normalize_zap, private_output, write_private, safe
 
 MAX_REPORT = 2_000_000
+MAX_PRIOR_FINDINGS = 200
+PRIOR_ID = re.compile(r"F-[A-Z0-9]{1,24}")
+PRIOR_SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
 HIGH_IMPACT = [
     "authentication and account recovery",
     "role/object/tenant authorization",
@@ -24,14 +28,43 @@ HIGH_IMPACT = [
 ]
 
 def load_optional(path: Path) -> dict | None:
+    if path.is_symlink():
+        raise ValueError("Evidence file cannot be a symlink")
     if not path.exists():
         return None
-    if path.is_symlink() or path.stat().st_size > MAX_REPORT:
+    if not path.is_file() or path.stat().st_size > MAX_REPORT:
         raise ValueError("Evidence file missing regular-file integrity/size gate")
     data = json.loads(path.read_text("utf-8"))
     if not isinstance(data, dict):
         raise ValueError("Evidence must be a JSON object")
     return data
+
+
+def carry_forward(path: Path, engagement_id: str, digest: str) -> tuple[str, list[dict]]:
+    """Import only opaque IDs and risk; no scan result can close a prior finding."""
+    register = load_optional(path)
+    if register is None:
+        return "NOT_REVIEWED_NO_PRIVATE_REGISTER", []
+    if (set(register) != {"schema_version", "engagement_id", "scope_sha256", "open_findings"}
+            or type(register["schema_version"]) is not int or register["schema_version"] != 1
+            or register["engagement_id"] != engagement_id or register["scope_sha256"] != digest):
+        raise ValueError("Prior-finding register does not match this engagement")
+    rows = register["open_findings"]
+    if not isinstance(rows, list) or len(rows) > MAX_PRIOR_FINDINGS:
+        raise ValueError("Invalid prior-finding list")
+    seen = set()
+    kept = []
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"id", "severity"}:
+            raise ValueError("Invalid prior-finding entry")
+        finding_id = row["id"]
+        if (not isinstance(finding_id, str) or not PRIOR_ID.fullmatch(finding_id)
+                or finding_id in seen or row["severity"] not in PRIOR_SEVERITIES):
+            raise ValueError("Invalid or duplicate prior finding")
+        seen.add(finding_id)
+        kept.append({"id": finding_id, "severity": row["severity"],
+                     "status": "OPEN_PENDING_INDEPENDENT_RETEST"})
+    return "OPERATOR_REGISTER_IMPORTED_NOT_RETESTED", sorted(kept, key=lambda row: row["id"])
 
 def produce(scope_file: Path, output: Path) -> dict:
     scope, _, digest = load_scope(scope_file)
@@ -91,6 +124,7 @@ def produce(scope_file: Path, output: Path) -> dict:
     results = authz.get("results", []) if authz else []
     suspects = [x for x in results if x.get("verdict") == "REVIEW_UNEXPECTED_RESPONSE"]
     alerts = zap.get("alerts", []) if zap else []
+    register_status, prior_open = carry_forward(out / "prior-open-findings.json", scope["id"], digest)
     output_dict = {
         "schema_version": 1,
         "engagement_id": scope["id"], "scope_sha256": digest,
@@ -101,7 +135,8 @@ def produce(scope_file: Path, output: Path) -> dict:
         "dynamic_scanner_candidates": len(alerts),
         "zap_execution_attribution": zap_attribution,
         "zap_integrity_status": zap.get("integrity_status", "UNKNOWN") if zap else "NOT_RUN",
-        "prior_audit_findings": "NOT_REVIEWED_NO_PRIVATE_REGISTER",
+        "prior_audit_findings": register_status,
+        "prior_open_findings": prior_open,
         "synthetic_authz_unexpected_statuses": len(suspects),
         "untested_high_impact": HIGH_IMPACT,
         "findings": [
@@ -154,6 +189,9 @@ def produce(scope_file: Path, output: Path) -> dict:
     for f in output_dict["findings"]:
         lines.append("| " + safe(f["engine"]) + " | " + safe(f["name"]) +
                      " | " + safe(f["risk_label"]) + " | " + safe(f["status"]) + " |")
+    lines += ["", "## Historical findings", "", "- Register: " + register_status]
+    lines += ["- " + row["id"] + " (" + row["severity"] + "): " + row["status"]
+              for row in prior_open]
     lines += ["", "## Untested or unverified high-impact areas", ""]
     lines += ["- " + item + " — UNKNOWN without separate authorized evidence"
               for item in HIGH_IMPACT]
