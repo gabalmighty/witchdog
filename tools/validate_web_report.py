@@ -19,10 +19,13 @@ VERDICTS = {"PASS", "FAIL", "WARN", "UNKNOWN", "N/A"}
 def validate_report(path: Path) -> dict:
     if not path.is_file() or path.stat().st_size > 256000:
         raise ValueError("Missing or oversized report")
-    obj = json.loads(path.read_text(encoding="utf-8"))
+    return validate_document(json.loads(path.read_text(encoding="utf-8")))
+
+
+def validate_document(obj) -> dict:
     if not isinstance(obj, dict):
         raise ValueError("Report must be an object")
-    if obj.get("schema_version") != 1 or obj.get("tool") != "witchdog-web-baseline":
+    if type(obj.get("schema_version")) is not int or obj["schema_version"] != 1 or obj.get("tool") != "witchdog-web-baseline":
         raise ValueError("Wrong report schema")
     if obj.get("mode") != "BASELINE" or obj.get("authorized") is not True:
         raise ValueError("Invalid scope authorization/mode")
@@ -61,7 +64,7 @@ def validate_report(path: Path) -> dict:
         if not isinstance(f, dict):
             raise ValueError("Invalid finding")
         id_ = f.get("control_id")
-        if id_ not in ALLOWED_CONTROLS or id_ in ids:
+        if not isinstance(id_, str) or id_ not in ALLOWED_CONTROLS or id_ in ids:
             raise ValueError("Unapproved or duplicate control")
         ids.add(id_)
         if f.get("verdict") not in VERDICTS or f.get("test_status") not in ("EXECUTED", "BLOCKED"):

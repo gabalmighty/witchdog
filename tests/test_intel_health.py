@@ -1,16 +1,15 @@
 """Test the schedule watchdog without network requests."""
 import datetime as dt
-import importlib.util
+import http.client
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location(
-    "intel_health", ROOT / "tools" / "intel_health.py"
-)
-health = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(health)
+sys.path.insert(0, str(ROOT / "tools"))
+import intel_health as health
+sys.path.pop(0)
 NOW = dt.datetime(2026, 11, 20, 2, 45, tzinfo=dt.timezone.utc)
 
 
@@ -51,6 +50,45 @@ class ScheduleHealthTests(unittest.TestCase):
             ]
         }, NOW)
         self.assertEqual(result["reason"], "LATEST_SCHEDULE_RUN_FAILED")
+
+    def test_pending_run_uses_recent_success_unless_a_tied_run_failed(self):
+        timestamp = "2026-11-20T00:23:00Z"
+        runs = [
+            run_item(timestamp, status="queued", result=None),
+            run_item("2026-11-19T12:23:00Z"),
+        ]
+        self.assertEqual(health.audit_runs({"workflow_runs": runs}, NOW)["status"], "OK")
+        runs.append(run_item(timestamp, result="failure"))
+        self.assertEqual(health.audit_runs({"workflow_runs": runs}, NOW)["reason"],
+                         "LATEST_SCHEDULE_RUN_FAILED")
+
+    def test_malformed_run_cannot_be_hidden_by_recent_success(self):
+        newest = run_item("2026-11-20T00:23:00Z")
+        older = run_item("2026-11-19T12:23:00Z")
+        for malformed in (
+            None,
+            {**newest, "event": None},
+            {**newest, "status": "unexpected"},
+            {**newest, "conclusion": None},
+            {**newest, "status": "queued", "conclusion": "success"},
+        ):
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                health.audit_runs({"workflow_runs": [older, malformed]}, NOW)
+
+    def test_ambiguous_response_exits_hold(self):
+        with mock.patch.object(health.urllib.request, "urlopen") as open_url, \
+                mock.patch("builtins.print") as log:
+            response = open_url.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b'{"workflow_runs": null, "workflow_runs": []}'
+            self.assertEqual(health.main([]), 2)
+            self.assertEqual(log.call_args.args[0], '{"status": "HOLD", "reason": "ValueError"}')
+
+    def test_incomplete_http_response_exits_hold(self):
+        with mock.patch.object(health, "fetch", side_effect=http.client.IncompleteRead(b"fixture")), \
+                mock.patch("builtins.print") as log:
+            self.assertEqual(health.main([]), 2)
+            self.assertEqual(log.call_args.args[0], '{"status": "HOLD", "reason": "IncompleteRead"}')
 
     def test_only_manual_success_is_not_schedule_success(self):
         result = health.audit_runs({

@@ -93,6 +93,16 @@ The assessment lists each imported item as `OPEN_PENDING_INDEPENDENT_RETEST`.
 It cannot close prior findings. Record independent retests in the private register before removing items.
 No register means the assessment cannot check historical findings.
 
+### Read imported stage evidence
+
+The assessment validates a baseline report and checks its origin and root path against the engagement.
+It lists a valid baseline response as `IMPORTED_OBSERVATION`, not independently verified evidence.
+
+The assessment compares each synthetic role result with the approved case, path, method, and expected statuses.
+Missing responses or cases leave coverage `PARTIAL`. Invalid or duplicate entries hold the report.
+The report recalculates status mismatches. It does not trust a supplied completion label.
+Use the private source reports to review details. The assessment lists ZAP rule IDs instead of copying free-form alert text.
+
 ### 5. Run synthetic authorization checks
 
 Configure `role_token_env` in the private scope, e.g.:

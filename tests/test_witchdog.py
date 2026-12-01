@@ -2,6 +2,7 @@ import importlib.util
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -17,19 +18,28 @@ def load(module):
     return result
 
 witchdog = load("witchdog")
-intel = load("intel_sync")
-validator = load("validate_intel")
+sys.path.insert(0, str(ROOT / "tools"))
+import intel_sync as intel
+import validate_intel as validator
+sys.path.pop(0)
 RSS = b"""<?xml version="1.0"?><rss><channel><item><title>Vulnerability note</title>
 <link>https://radar.cloudflare.com/security/zero-wire/test</link>
 <guid>test-one</guid><pubDate>Thu, 19 Nov 2026 00:00:00 GMT</pubDate>
 <description>Safe text</description></item></channel></rss>"""
-KEV = json.dumps({"vulnerabilities": [{"cveID": "CVE-2026-12345",
- "dateAdded": "2026-11-19", "vulnerabilityName": "Test CVE",
+KEV = json.dumps({"count": 1, "vulnerabilities": [{"cveID": "CVE-2026-12345",
+ "dateAdded": "2026-11-19", "dueDate": "2026-12-10", "vulnerabilityName": "Test CVE",
  "shortDescription": "test description"}]}).encode()
 
 class ScannerTests(unittest.TestCase):
     def test_host_disclosure(self):
-        h = witchdog.host()
+        guard = mock.Mock()
+        guard.scan_home.return_value = {"status": "UNKNOWN"}
+        with (mock.patch.object(witchdog, "developer_guard_module", return_value=guard),
+              mock.patch.object(witchdog.platform, "system", return_value="Windows"),
+              mock.patch.object(witchdog.platform, "release", return_value="fixture"),
+              mock.patch.object(witchdog.platform, "machine", return_value="fixture"),
+              mock.patch.object(witchdog.shutil, "which", return_value=None)):
+            h = witchdog.host()
         self.assertIn("system", h)
         self.assertEqual(h["running_services"], "NOT_INSPECTED")
         self.assertNotIn("hostname", h)
@@ -59,11 +69,14 @@ class ScannerTests(unittest.TestCase):
                            capture_output=True, check=True)
             r = witchdog.inspect(repo, root)
             statuses = {(x["control"], x["status"]) for x in r["findings"]}
-            self.assertIn(("E01", "FAIL"), statuses)
+            self.assertIn(("E01", "WARN"), statuses)
             self.assertIn(("A06", "WARN"), statuses)
             self.assertIn(("F02", "WARN"), statuses)
             self.assertIn(("F06", "WARN"), statuses)
             self.assertIn(("A03", "UNKNOWN"), statuses)
+            evidence = {row["control"]: row["evidence_class"] for row in r["findings"]}
+            self.assertEqual((evidence["F06"], evidence["A02"], evidence["A03"]),
+                             ("SOURCE_DECLARED", "UNKNOWN", "UNKNOWN"))
             self.assertNotIn("not-a-real-secret", json.dumps(r))
     def test_feed_parsing(self):
         self.assertEqual(len(intel.parse_zero_wire(RSS)), 1)

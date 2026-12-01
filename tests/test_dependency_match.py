@@ -198,21 +198,28 @@ class DependencyTests(unittest.TestCase):
         shutil.copyfile(FIXTURES / "matched" / "package-lock.json", self.repo / "package-lock.json")
         for command in commands:
             subprocess.run(["git", *command], cwd=self.repo, capture_output=True, check=True)
-        output = self.repo / ".witchdog"
+        report_parent = tempfile.TemporaryDirectory()
+        self.addCleanup(report_parent.cleanup)
+        output = Path(report_parent.name) / "report"
+        positional_output = output.with_name("positional")
         cli = ["witchdog.py", "scan", "--root", str(self.repo), "--output", str(output)]
         now = datetime.datetime.combine(TODAY, datetime.time(), datetime.timezone.utc)
         with (mock.patch.object(matcher.datetime, "datetime", wraps=datetime.datetime) as clock,
+              mock.patch.object(witchdog, "host", return_value={"system": "Fixture", "release": "1"}),
               mock.patch.object(sys, "argv", cli + ["--dependency-db", str(DATABASE)])):
             clock.now.return_value = now
             self.assertEqual(witchdog.main(), 0)
+            self.assertEqual(witchdog.scan(self.repo, positional_output, 25, DATABASE), 0)
         result = json.loads((output / "dependencies.json").read_text(encoding="utf-8"))
         self.assertEqual(len(result["findings"]), 3)
         self.assertEqual(result["status"], "MATCHES")
-        with mock.patch.object(sys, "argv", cli):
+        self.assertEqual(json.loads((positional_output / "dependencies.json").read_text("utf-8")), result)
+        second_output = output.with_name("report-no-database")
+        with mock.patch.object(sys, "argv", cli[:-1] + [str(second_output)]):
             self.assertEqual(witchdog.main(), 0)
-        result = json.loads((output / "dependencies.json").read_text(encoding="utf-8"))
+        result = json.loads((second_output / "dependencies.json").read_text(encoding="utf-8"))
         self.assertEqual(result["status"], "UNKNOWN")
         self.assertEqual(result["findings"], [])
-        scan = json.loads((output / "scan.json").read_text(encoding="utf-8"))
+        scan = json.loads((second_output / "scan.json").read_text(encoding="utf-8"))
         controls = {finding["control"]: finding["status"] for finding in scan["repos"][0]["findings"]}
         self.assertEqual(controls["B02"], "UNKNOWN")

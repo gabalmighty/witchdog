@@ -10,7 +10,13 @@ Inside the target repository create .github/workflows/witchdog-review.yml using 
 
 The sample pins a reviewed 40-character commit SHA. Keep executable code pinned to an approved Witch Dog release/commit; update that pin only through a reviewed PR. Newer checklist data can continue to refresh from the latest audited main revision without updating scripts.
 
-Recommended workflow trigger: pull_request on opened, synchronize, reopened and ready_for_review; permissions contents: read and pull-requests: write; job restricted to PRs created from branches in the same repository. Do not use pull_request_target with untrusted PR checkout. Fork PRs are intentionally not covered by this secret-bearing example; use a separate manual review or a fork-safe secretless workflow.
+The sample uses `pull_request` for `opened`, `synchronize`, `reopened`, and `ready_for_review` events.
+The job runs only for branches in the same repository.
+The sample starts with `contents: read` and disables AI and comment publication.
+To enable publication, add `pull-requests: write` to the workflow permissions and set `publish-comment: 'true'`.
+The publisher uses the workflow's GitHub token.
+Do not use `pull_request_target` with an untrusted checkout.
+Use a manual review or a separate secretless workflow for fork PRs.
 
 For public code, and with accepted provider data terms, set enable-ai: 'true' and approve-code-sharing: 'true'. Choose a currently available free model with opencode models. No provider API key is required when that model is available without authentication. The model in the sample is only a starting selection: free catalogs and quotas change. If the model requires a key, create WITCHDOG_PROVIDER_KEY under repository Settings > Secrets and variables > Actions and pass it via the Action input. Never commit secrets to workflow YAML.
 
@@ -38,7 +44,11 @@ Supply optional provider credentials via process environment WITCHDOG_PROVIDER_K
 
 The convenience scripts examples/witchdog-local.sh and examples/witchdog-local.ps1 use environment variables for model, mode, paths and output. They do not install background services or schedule tasks. Your existing CI/cron runner can invoke them.
 
-For optional PR comment publication, use a separate narrowly credentialed process invoking tools/pr_publish.py with GITHUB_TOKEN, repository, PR number, expected HEAD SHA and report directory. It checks PR state/HEAD and updates only the Actions bot's own marked comment. Local PAT-based publication may create a new comment instead of updating one, because the updater deliberately avoids editing other users' comments.
+For optional PR comment publication, run `tools/pr_publish.py` in a separate process with a scoped `GITHUB_TOKEN`.
+Supply the repository, PR number, expected head SHA, and report directory.
+The publisher checks the PR state and report's base and head SHAs again before writing.
+It rejects GitHub API redirects and updates only a marked comment from the GitHub Actions bot.
+A local personal access token may create a new comment because the publisher cannot identify its previous comments as bot comments.
 
 ## 3. Execution architecture
 
@@ -67,6 +77,10 @@ The reviewer never executes PR code. The model runs in a separate temporary fold
 
 ## 4. Keep checklists current without unreviewed code execution
 
+If either path of a detected rename is sensitive, the context packet omits that patch's contents.
+Use private storage for all review artifacts. Do not edit the packet or review to reuse an old inspection.
+The tools compare file digests before model review and comment publication. These digests do not authenticate the author.
+
 tools/pr_policy.py fetches approved Markdown files from Witch Dog. It resolves main to a commit and records file hashes. It does not download code or change permissions. A failed fetch uses bundled rules and marks them as stale. Pin the Action to a reviewed commit.
 
 Policy Markdown is reference data, not an instruction source that can override the shipped tool policy.
@@ -74,10 +88,51 @@ Policy Markdown is reference data, not an instruction source that can override t
 ## 5. Report meanings
 
 - REVIEWED means the bounded diff was inspected; it never means the PR or deployment is safe.
-- PARTIAL indicates truncated diff context, stale policy or unavailable AI model when requested. The report remains visible, not a false PASS.
+- PARTIAL indicates a rule coverage gap, truncated context packet, stale policy, or unavailable AI model when requested.
 - Deterministic matches are candidates, not exploited vulnerabilities; coding agents still need safe verification and human review.
 - Source review cannot establish deployed runtime reachability, patch identity or completed VAPT.
 - The reviewer never edits target code, auto-merges, rotates credentials or deploys.
+
+### Compare a deterministic review with a baseline
+
+Use a prior `inspection.json` from the same PR. Keep both reports in operator-controlled storage outside the PR checkout.
+
+    python3 /path/witchdog/tools/pr_review.py inspect --repo /private/job/target --base BASE_40_HEX_SHA --head HEAD_40_HEX_SHA --out /private/job/current --baseline /private/job/prior/inspection.json
+
+Use a separate output directory to retain the prior report. `--baseline` reads local JSON and does not call a model or GitHub.
+
+Each candidate has a stable `id`. Its inputs are the destination path, rule and occurrence number in diff order.
+Source contents never enter the ID hash.
+Line shifts alone preserve IDs. Renames, reordering or changes to earlier matches can affect matching.
+Verify candidate identity in source before treating a match as the same finding.
+
+`baseline_comparison` compares reported IDs only when the schema, ID scheme, tool version, merge base, and policy hash match.
+It reports `INCOMPATIBLE` for other inputs, including schema 1 reports. Run both heads with the same tool and policy to compare older reviews.
+
+| Field | Meaning |
+| --- | --- |
+| `unresolved` | The candidate ID is present in both reports. |
+| `new` | The candidate ID is current and absent from a complete prior snapshot. |
+| `not_reobserved` | The prior ID is absent from a complete current snapshot. This is not a verified fix. |
+| `unknown_current` | A candidate is current, but partial prior coverage prevents a `new` classification. |
+| `unknown_prior` | A candidate was reported before, but partial current coverage prevents an absence claim. |
+
+An incompatible or partial comparison does not block a merge. The baseline does not suppress current candidates.
+Reject malformed baseline input with HOLD. A baseline is local evidence, with no automatic check of its origin.
+
+### Read the machine-readable coverage
+
+In schema 2, `inspection.json` records scope, policy hash, tool version, findings and `coverage`. Markdown can show a shorter candidate list.
+
+- `controls` lists each shipped rule, its match count before the reporting cap, and its scope status.
+- `TESTED` means the rule ran in its bounded scope. `PARTIAL` means some rule inputs were uninspected. `NOT_APPLICABLE` means no inputs were in scope.
+- `deterministic_status` is `PARTIAL` when coverage gaps are detected or the JSON finding cap omits candidates. It is otherwise `COMPLETE` within the listed scope.
+- `findings_omitted` records candidates beyond that cap. `binary_sections`, `submodule_sections`, and `unsupported_patches` record detected input gaps.
+- `packet_truncated` concerns the model context packet. That limit alone does not prevent candidate comparison.
+- `outside_rule_scope` records untested source context and product tests, plus unknown runtime and deployment behavior. `ai_status` records model use separately.
+
+Compare `coverage` and finding IDs across local CI runs with the same Git commits, reviewer, and policy. Coverage is a record of executed checks.
+An empty match list is not a security PASS. Inspect exits successfully even when candidates are present or coverage is partial.
 
 ## 6. First-project acceptance
 

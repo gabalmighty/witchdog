@@ -29,6 +29,11 @@ jobs:
         run: python -m compileall -q tools
       - name: Unit tests
         run: python -m unittest discover -s tests -v
+      - name: Smoke-test local scanner entry points
+        run: |
+          python tools/witchdog.py host --help
+          python tools/witchdog.py scan --help
+          python tools/secret_scan.py --help
       - name: Smoke-test web CLI without target access
         run: python tools/web_baseline.py --help
       - name: Compile VAPT CLI and perform offline help checks

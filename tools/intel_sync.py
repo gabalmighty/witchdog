@@ -4,23 +4,27 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import html
+import http.client
 import json
 import re
 import sys
-import urllib.error
+import tempfile
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-ZERO_WIRE = "https://radar.cloudflare.com/zero-wire/feed"
+from validate_intel import (
+    CISA_KEV, CVE, KEV_CATALOG, MAX_FILE_BYTES, MAX_ID_LENGTH, SOURCE_LIMITS, ZERO_WIRE,
+    load_snapshot, parse_json, validate_document, validate_kev_date, validate_timestamp, zero_wire_url,
+)
+
 ZERO_WIRE_LEGACY = "https://radar.cloudflare.com/security/zero-wire/rss"
-CISA_KEV = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 CISA_KEV_MIRROR = "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json"
 ALLOWED_URLS = {ZERO_WIRE, ZERO_WIRE_LEGACY, CISA_KEV, CISA_KEV_MIRROR}
 MAX_DOWNLOAD = 8_000_000
-MAX_ITEMS = 75  # Bound the short Zero Wire news feed.
-MAX_KEV_ITEMS = 6000  # Keep the complete official KEV list; fail if this cap is exceeded.
+MAX_ITEMS = SOURCE_LIMITS["cloudflare-zero-wire"]
+MAX_KEV_ITEMS = SOURCE_LIMITS["cisa-kev"]
 
 def clean(value, limit=250):
     text = re.sub(r"<[^>]*>", " ", html.unescape(str(value or "")))
@@ -52,8 +56,7 @@ def fetch_zero_wire():
             payload = fetch(url)
             parse_zero_wire(payload)
             return payload
-        except (ValueError, urllib.error.URLError, TimeoutError,
-                OSError, ET.ParseError) as exc:
+        except (ValueError, OSError, http.client.HTTPException, ET.ParseError) as exc:
             last = exc
             # Only trusted source names and exception classes reach CI logs.
             # Never echo untrusted feed contents or full redirect locations.
@@ -66,23 +69,24 @@ def fetch_kev():
     """Use the official CISA-maintained KEV GitHub mirror if cisa.gov blocks automated clients."""
     try:
         return fetch(CISA_KEV)
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (OSError, http.client.HTTPException):
         print("CISA primary unavailable; attempting its official GitHub mirror", file=sys.stderr)
         return fetch(CISA_KEV_MIRROR)
 
 def parse_zero_wire(raw):
-    if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+    xml = raw.decode("utf-8-sig")
+    upper = xml.upper()
+    if "\x00" in xml or "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         raise ValueError("XML document type/entities rejected")
-    root = ET.fromstring(raw)
+    root = ET.fromstring(xml)
     items = []
     for entry in root.findall(".//item")[:MAX_ITEMS]:
         title = clean(entry.findtext("title"), 180)
-        link = clean(entry.findtext("link"), 500)
+        link = entry.findtext("link", "").strip()
         guid = clean(entry.findtext("guid"), 280)
         published = clean(entry.findtext("pubDate"), 90)
         summary = clean(entry.findtext("description"), 220)
-        uri = urllib.parse.urlparse(link)
-        if not title or uri.scheme != "https" or uri.hostname not in ("radar.cloudflare.com", "blog.cloudflare.com"):
+        if not title or not zero_wire_url(link):
             continue
         items.append({"id": "zero-wire:" + (guid or link), "source": "cloudflare-zero-wire",
                       "title": title, "url": link, "published": published, "summary": summary,
@@ -92,16 +96,13 @@ def parse_zero_wire(raw):
         for entry in root.findall(".//{*}entry")[:MAX_ITEMS]:
             title = clean(entry.findtext("{*}title"), 180)
             link_element = entry.find("{*}link")
-            link = clean(link_element.get("href", "") if link_element is not None else "", 500)
+            link = link_element.get("href", "").strip() if link_element is not None else ""
             guid = clean(entry.findtext("{*}id"), 280)
             published = clean(entry.findtext("{*}updated") or
                               entry.findtext("{*}published"), 90)
             summary = clean(entry.findtext("{*}summary") or
                             entry.findtext("{*}content"), 220)
-            parsed = urllib.parse.urlparse(link)
-            if (not title or parsed.scheme != "https" or
-                    parsed.hostname not in ("radar.cloudflare.com",
-                                            "blog.cloudflare.com")):
+            if not title or not zero_wire_url(link):
                 continue
             items.append({
                 "id": "zero-wire:" + (guid or link),
@@ -114,48 +115,65 @@ def parse_zero_wire(raw):
     return items
 
 def parse_kev(raw):
-    data = json.loads(raw.decode("utf-8"))
+    data = parse_json(raw)
     if not isinstance(data, dict) or not isinstance(data.get("vulnerabilities"), list):
         raise ValueError("CISA KEV response failed schema check")
-    if len(data["vulnerabilities"]) > MAX_KEV_ITEMS:
+    rows = data["vulnerabilities"]
+    if len(rows) > MAX_KEV_ITEMS:
         raise ValueError("CISA KEV entries exceed the complete-catalog safety limit")
+    count = data.get("count")
+    if type(count) is not int or count != len(rows):
+        raise ValueError("CISA KEV count does not match the catalog")
+    if not rows:
+        raise ValueError("CISA KEV response returned no CVEs")
     items = []
-    for row in data["vulnerabilities"]:
+    seen = set()
+    for row in rows:
         if not isinstance(row, dict):
             raise ValueError("Malformed CISA KEV entry; refuse partial catalog")
         cve = row.get("cveID", "")
-        if not isinstance(cve, str) or not re.fullmatch(r"CVE-\d{4}-\d{4,}", cve):
+        if (not isinstance(cve, str) or len(cve) > MAX_ID_LENGTH - len("cisa-kev:")
+                or not CVE.fullmatch(cve)):
             raise ValueError("Invalid CISA KEV CVE ID; refuse partial catalog")
+        if cve in seen:
+            raise ValueError("Duplicate CISA KEV CVE ID; refuse partial catalog")
+        seen.add(cve)
+        published, due = row.get("dateAdded"), row.get("dueDate")
+        validate_kev_date(published)
+        validate_kev_date(due)
+        details = {}
+        for upstream, field, limit in (
+            ("vulnerabilityName", "title", 180), ("vendorProject", "vendor", 120),
+            ("product", "product", 120), ("requiredAction", "required_action", 220),
+            ("shortDescription", "summary", 220),
+        ):
+            value = row.get(upstream, "")
+            if not isinstance(value, str):
+                raise ValueError("Invalid CISA KEV metadata; refuse partial catalog")
+            details[field] = clean(value, limit)
+        if not details["title"]:
+            raise ValueError("Missing CISA KEV title; refuse partial catalog")
         items.append({"id": "cisa-kev:" + cve, "source": "cisa-kev", "cve": cve,
-                      "title": clean(row.get("vulnerabilityName", ""), 180),
-                      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
-                      "published": clean(row.get("dateAdded", ""), 40),
-                      "due_date": clean(row.get("dueDate", ""), 20),
-                      "vendor": clean(row.get("vendorProject", ""), 120),
-                      "product": clean(row.get("product", ""), 120),
-                      "required_action": clean(row.get("requiredAction", ""), 220),
-                      "summary": clean(row.get("shortDescription", ""), 220),
-                      "source_kind": "KNOWN_EXPLOITED"})
-    if not items:
-        raise ValueError("CISA KEV response returned no CVEs")
+                      "url": KEV_CATALOG, "published": published, "due_date": due,
+                      "source_kind": "KNOWN_EXPLOITED", **details})
     # Never silently truncate KEV. Older exploited CVEs still matter for assets.
     return sorted(items, key=lambda x: (x["published"], x["id"]), reverse=True)
 
 def build(zero_wire, kev):
     all_items = parse_zero_wire(zero_wire) + parse_kev(kev)
-    uniques = {row["id"]: row for row in all_items}
-    return {"schema_version": 1, "sources": [ZERO_WIRE, CISA_KEV],
-            "advisories": sorted(uniques.values(), key=lambda x: (x["source"], x["id"]))}
+    result = {"schema_version": 1, "sources": [ZERO_WIRE, CISA_KEV],
+              "advisories": sorted(all_items, key=lambda x: (x["source"], x["id"]))}
+    validate_document(result, complete=True)
+    return result
 
 def prior_timestamp(previous, result):
-    """Reuse a timestamp only when an untrusted proposal matches fresh feed data."""
+    """Reuse a timestamp only when a valid prior snapshot matches fresh feed data."""
     try:
-        if previous is not None and previous.stat().st_size <= MAX_DOWNLOAD:
-            prior = json.loads(previous.read_text("utf-8"))
-            stamp = prior.pop("updated_utc", None) if isinstance(prior, dict) else None
-            if (prior == result and isinstance(stamp, str)
-                    and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00", stamp)):
-                dt.datetime.fromisoformat(stamp)
+        if previous is not None:
+            prior = load_snapshot(previous)
+            validate_document(prior, complete=True)
+            stamp = prior.pop("updated_utc", None)
+            if prior == result:
                 return stamp
     except (OSError, ValueError, RecursionError):
         pass
@@ -167,25 +185,28 @@ def sync(output, previous=None):
     k = fetch_kev()
     result = build(z, k)
     kev_count = sum(x["source"] == "cisa-kev" for x in result["advisories"])
-    if kev_count > MAX_KEV_ITEMS:
-        raise ValueError("CISA KEV entry count exceeds allowed limit")
-    if output.exists():
-        try:
-            existing = json.loads(output.read_text("utf-8"))
-            old_content = {key: existing.get(key) for key in ("schema_version", "sources", "advisories")}
-            if old_content == result:
-                print("No intelligence changes")
-                return 0
-        except (OSError, ValueError):
-            pass
+    if prior_timestamp(output, result) is not None:
+        print("No intelligence changes")
+        return 0
     result["updated_utc"] = (
         prior_timestamp(previous, result)
         or dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
     )
+    validate_timestamp(result["updated_utc"])
+    payload = (json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")
+    if len(payload) > MAX_FILE_BYTES:
+        raise ValueError("Snapshot exceeded maximum size")
     output.parent.mkdir(parents=True, exist_ok=True)
-    tmp = output.with_suffix(".tmp")
-    tmp.write_text(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(output)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as stream:
+            tmp = Path(stream.name)
+            stream.write(payload)
+        tmp.replace(output)
+        tmp = None
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
     print("Updated %s with %d distinct public advisories (%d CISA KEV)" %
           (output, len(result["advisories"]), kev_count))
     return 0
@@ -197,7 +218,7 @@ def main():
     args = p.parse_args()
     try:
         return sync(args.out, args.previous)
-    except (ValueError, urllib.error.URLError, ET.ParseError, TimeoutError, OSError) as exc:
+    except (ValueError, ET.ParseError, OSError, http.client.HTTPException, RecursionError) as exc:
         print("Witch Dog intelligence HOLD: " + type(exc).__name__ + "; preserving last good file", file=sys.stderr)
         return 2
 

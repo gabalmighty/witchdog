@@ -66,6 +66,7 @@ def create_repo(base: Path, malicious=True):
         "packages": {
             "": {"name": "fixture"},
             "node_modules/cdeops": {"version": "13.5.31" if malicious else "13.5.30"},
+            "node_modules/npm-ws": {"version": "1.0.0"},
         }
     }), encoding="utf-8")
     if malicious:
@@ -142,6 +143,8 @@ class DeveloperGuardTests(unittest.TestCase):
             with mock.patch.object(guard, "CATALOG", Path(folder) / "absent.json"):
                 result = guard.scan_repo(repo, ["package-lock.json"])
             self.assertTrue(any("M08 UNKNOWN" in x for x in result["coverage_gaps"]))
+            self.assertEqual(result["status"], "UNKNOWN")
+            self.assertTrue(result["incomplete"])
 
     @unittest.skipUnless(shutil.which("git"), "Git CLI required")
     def test_default_witchdog_scan_includes_inert_malware_candidates(self):

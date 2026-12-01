@@ -39,20 +39,22 @@ git checkout --detach REVIEWED_COMMIT
 ```
 
 Run the examples from the Witch Dog folder. On Windows PowerShell, replace `python3` with `py -3`.
-Choose a new local, access-restricted output folder for each run. `.witchdog/` is Git-ignored, not access control.
+Choose a new report folder outside the scanned repositories. `.witchdog/` is Git-ignored, not access control.
+Restrict access to the report parent before you run the scanner.
 
 ## Machine scan
 
 Use [the developer scan prompt](scan_prompt.md) for an approved laptop or workstation.
 The basic scan records operating system hints and checks for known home loader filenames.
-For a machine-only run, create an empty local directory named `approved-empty` next to Witch Dog.
+Run this command to check the machine without scanning repositories:
 
 ```bash
-python3 tools/witchdog.py scan --root ../approved-empty --output .witchdog/machine-01
+python3 tools/witchdog.py host --output .witchdog/machine-01
 ```
 
-Add `--host-inventory` for deeper local Windows or Linux checks if `scan --help` lists that option.
-No repositories were requested, so a no-Git-roots gap and exit code `2` are expected.
+Add `--host-inventory` only if you have approval to inventory this local Windows or Linux host.
+See [local host inventory](docs/operations.md#opt-in-local-host-inventory) for coverage and limits.
+Older versions without the `host` command can use `scan` with an approved empty folder as `--root`.
 Open `report.md` and `scan.json` in `.witchdog/machine-01` for the host results.
 If you suspect active compromise, stop and use a [trusted incident response machine](docs/developer-incident-response.md).
 
@@ -81,16 +83,15 @@ See [dependency matching](docs/dependency-matching.md) for snapshot requirements
 See [intelligence operations](docs/intelligence-operations.md#correlate-locked-dependencies-with-cisa-kev) to prioritize those results using the public feed.
 
 The baseline secret check looks at filenames, not secret values or history.
-If your reviewed checkout includes `tools/secret_scan.py`, follow [the offline secret scan instructions][secret-scan].
+Follow [the offline secret scan instructions](docs/secret-scanning.md) for an approved secret-content check.
 Use an isolated copy and a private output folder. Never send secret evidence to a model.
 
 ## GitHub pull request review
 
 1. Copy the [pinned sample workflow](examples/witchdog-github-review.yml) into the target repository as `.github/workflows/witchdog-review.yml`.
-2. Keep `enable-ai`, `approve-code-sharing`, and `publish-comment` set to `'false'` for the first test.
-3. For the read-only test, remove `pull-requests: write`, `github-token`, and `provider-key` from the sample.
-4. Open an approved same-repository test pull request (PR).
-5. Verify the workflow in GitHub Actions before you enable comment publication.
+2. Keep `enable-ai`, `approve-code-sharing`, and `publish-comment` set to `'false'` for the read-only test.
+3. Open an approved same-repository test pull request (PR).
+4. Verify the workflow in GitHub Actions before you [enable comment publication](docs/pr-review.md#1-fastest-github-adoption).
 
 For one existing PR, use the [local CLI instructions](docs/pr-review.md#2-local-vmnuc-reviewer-same-engine) with its exact base and head commits.
 Fork PRs are skipped by the example. Do not switch to `pull_request_target` to run untrusted code.
@@ -150,7 +151,6 @@ GATES: Stop if authorization or isolation is missing. Do not execute suspect cod
 OUTPUT: List the checks run, private report locations, findings, and unknowns. Do not mark untested controls PASS.
 ```
 
-[secret-scan]: https://github.com/gabalmighty/witchdog/blob/d4b2c33ace4027e0bdbdd544cab6a7b75185a9c2/docs/secret-scanning.md
 
 ## Security intelligence
 

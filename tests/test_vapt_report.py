@@ -42,6 +42,34 @@ def sample_scope():
         "role_token_env": {}, "authz_cases": [],
     }
 
+
+def role_scope():
+    doc = sample_scope()
+    doc["role_token_env"] = {"employee": "WITCHDOG_EMPLOYEE_TOKEN"}
+    doc["authz_cases"] = [{
+        "id": "synthetic-role", "path": "/test/health", "method": "GET", "synthetic_fixture": True,
+        "expected": {"anonymous": [403], "employee": [200]},
+    }]
+    return doc
+
+
+def role_doc(digest, rows, **fields):
+    return {
+        "schema_version": 1, "tool": "witchdog-synthetic-authz", "engagement_id": "WD-REPORT-01",
+        "source_scope_sha256": digest, "mode": "CONTROLLED_UAT", "environment": "staging",
+        "status": "COMPLETED_WITH_EXPECTED_STATUSES", "results": rows, "total_attempted": len(rows), **fields,
+    }
+
+
+def role_row(role="anonymous", observed=403, **fields):
+    return {
+        "case_id": "synthetic-role", "method": "GET", "path": "/test/health",
+        "role": role, "expected": [403] if role == "anonymous" else [200],
+        "observed_status": observed, "evidence_class": "UNKNOWN" if observed is None else "REMOTE_OBSERVED",
+        "verdict": "MATCH_EXPECTATION", **fields,
+    }
+
+
 class ReportTests(unittest.TestCase):
     def test_no_tool_run_cannot_claim_vapt_complete(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -58,7 +86,7 @@ class ReportTests(unittest.TestCase):
     def test_sanitized_alerts_and_status_mismatch_are_candidates(self):
         with tempfile.TemporaryDirectory() as tmp:
             scope = Path(tmp) / "scope.json"
-            scope.write_text(json.dumps(sample_scope()))
+            scope.write_text(json.dumps(role_scope()))
             out = Path(tmp) / "out"
             manifest = vapt.create_plan(scope, out)
             digest = vapt.load_scope(scope)[2]
@@ -68,10 +96,7 @@ class ReportTests(unittest.TestCase):
                      {"evidence": "SECRET_BODY_THAT_MUST_NOT_LEAK"}]}
             ]}
             (out / "zap-sanitized.json").write_text(json.dumps(zap))
-            auth = {"source_scope_sha256": digest,
-                    "status": "REVIEW", "results": [
-                        {"case_id": "synthetic-self", "verdict": "REVIEW_UNEXPECTED_RESPONSE",
-                         "raw_cookie": "PRIVATE_SESSION_DO_NOT_LEAK"}]}
+            auth = role_doc(digest, [role_row(observed=200, raw_cookie="PRIVATE_SESSION_DO_NOT_LEAK")])
             (out / "authz-status-matrix.json").write_text(json.dumps(auth))
             result = reporter.produce(scope, out)
             text = (out / "vapt-assessment.md").read_text()
@@ -79,7 +104,10 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(result["zap_execution_attribution"], "EXTERNAL_UNVERIFIED")
             self.assertEqual(result["dynamic_scanner_candidates"], 1)
             self.assertEqual(result["synthetic_authz_unexpected_statuses"], 1)
-            self.assertIn("Potential Cross Site Scripting", text)
+            self.assertEqual(result["stages"]["synthetic_authz"], "PARTIAL")
+            self.assertIn("1/2", text)
+            self.assertIn("ZAP rule 40012", text)
+            self.assertNotIn("Potential Cross Site Scripting", text)
             self.assertNotIn("SECRET_BODY_THAT_MUST_NOT_LEAK", text)
             self.assertNotIn("PRIVATE_SESSION_DO_NOT_LEAK", text)
             self.assertEqual(result["findings"][0]["status"],
@@ -172,7 +200,7 @@ class ReportTests(unittest.TestCase):
     def test_prior_critical_remains_open_after_clean_status_matrix(self):
         with tempfile.TemporaryDirectory() as tmp:
             scope_file = Path(tmp) / "scope.json"
-            scope_file.write_text(json.dumps(sample_scope()))
+            scope_file.write_text(json.dumps(role_scope()))
             out = Path(tmp) / "out"
             manifest = vapt.create_plan(scope_file, out)
             digest = manifest["scope_sha256"]
@@ -180,15 +208,55 @@ class ReportTests(unittest.TestCase):
                 "schema_version": 1, "engagement_id": manifest["engagement_id"], "scope_sha256": digest,
                 "open_findings": [{"id": "F-123", "severity": "CRITICAL"}],
             }))
-            vapt.write_private(out, "authz-status-matrix.json", json.dumps({
-                "source_scope_sha256": digest, "status": "COMPLETED_WITH_EXPECTED_STATUSES", "results": [],
-            }))
+            vapt.write_private(out, "authz-status-matrix.json", json.dumps(role_doc(
+                digest, [role_row(), role_row(role="employee", observed=200)])))
             result = reporter.produce(scope_file, out)
             self.assertEqual(result["prior_open_findings"], [
                 {"id": "F-123", "severity": "CRITICAL", "status": "OPEN_PENDING_INDEPENDENT_RETEST"},
             ])
             self.assertEqual(result["assurance"], "SCOPED_VAPT_PARTIAL")
+            self.assertEqual(result["stages"]["synthetic_authz"], "EXPECTED_STATUSES_RECORDED")
             self.assertIn("F-123 (CRITICAL)", (out / "vapt-assessment.md").read_text("utf-8"))
+
+    def test_empty_duplicate_foreign_and_unknown_role_evidence(self):
+        scope = vapt.validate_scope(role_scope())
+        empty = reporter.authz_evidence(scope, "fixture", role_doc("fixture", []))
+        self.assertEqual(empty, ("PARTIAL", [], 0, 2))
+        unknown = reporter.authz_evidence(scope, "fixture", role_doc("fixture", [
+            role_row(), role_row(role="employee", observed=None),
+        ]))
+        self.assertEqual(unknown, ("PARTIAL", [], 1, 2))
+        for rows in ([role_row(), role_row()], [role_row(role="unapproved")],
+                     [role_row(path="/test/other")], [role_row(observed=True)]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                reporter.authz_evidence(scope, "fixture", role_doc("fixture", rows))
+        with self.assertRaises(ValueError):
+            reporter.authz_evidence(scope, "fixture", role_doc("other-scope", []))
+
+    def test_baseline_requires_contract_and_in_scope_root(self):
+        observed = {
+            "schema_version": 1, "tool": "witchdog-web-baseline", "mode": "BASELINE",
+            "authorized": True, "assurance": "NOT_A_VAPT", "state": "OBSERVED",
+            "request_count": 1, "network_attempts": 1, "redirects_followed": 0,
+            "status_code": 200, "evidence_class": "REMOTE_OBSERVED", "findings": [], "limitations": ["Fixture"],
+            "origin": "https://vapt-staging.example.invalid",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            scope_file = Path(tmp) / "scope.json"
+            out = Path(tmp) / "out"
+            out.mkdir()
+            scope_file.write_text(json.dumps(sample_scope()), encoding="utf-8")
+            vapt.write_private(out, "report.json", json.dumps(observed))
+            with self.assertRaisesRegex(ValueError, "outside"):
+                reporter.produce(scope_file, out)
+            doc = sample_scope()
+            doc["allowed_prefixes"] = ["/"]
+            doc["full_origin_scope_approved"] = True
+            scope_file.write_text(json.dumps(doc), encoding="utf-8")
+            self.assertEqual(reporter.produce(scope_file, out)["stages"]["baseline"], "IMPORTED_OBSERVATION")
+            vapt.write_private(out, "report.json", json.dumps({"origin": observed["origin"], "state": "OBSERVED"}))
+            with self.assertRaisesRegex(ValueError, "schema"):
+                reporter.produce(scope_file, out)
 
     def test_rejects_foreign_scope_duplicates_and_embedded_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
