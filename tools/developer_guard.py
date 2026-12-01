@@ -189,7 +189,7 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
     """Inspect local worktree/index-backed names. No history or remote access."""
     repo = Path(repo)
     entries = {x for x in (tracked_files or [])
-               if isinstance(x, str) and allowed_path(x)}
+               if isinstance(x, str) and allowed_path(x) and not BOUNDARY.sensitive_path(x)}
     # Include only known high-signal files even if untracked.
     for name in ("package.json", "package-lock.json", ".gitignore",
                  ".vscode/tasks.json", ".vscode/settings.json", "init",
@@ -198,11 +198,14 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
             entries.add(name)
     findings = []
     checked = 0
-    gaps = [
+    exclusions = [
         "Remote Git branches and Git history NOT_INSPECTED by the worktree guard",
         "Running processes, startup entries and unknown persistence NOT_INSPECTED",
         "Only selected local paths and npm lockfiles checked; clean result is NOT host clearance",
     ]
+    gaps = []
+    if tracked_files is None:
+        gaps.append("Tracked-path inventory unavailable")
     def add(code, p, why, *, risk="REVIEW", conf="PATTERN_CANDIDATE", line=None):
         if len(findings) < MAX_FINDINGS:
             item = finding(code, p, why, risk=risk, confidence=conf, line=line)
@@ -210,9 +213,11 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
                        x["evidence"] == item["evidence"] for x in findings):
                 findings.append(item)
 
-    manifest = sorted(x for x in entries if x.endswith("package.json")
-                      and "node_modules/" not in x)[:25]
-    for name in manifest:
+    manifest = sorted(x for x in entries if x.rsplit("/", 1)[-1] == "package.json"
+                      and "node_modules/" not in x)
+    if len(manifest) > 25:
+        gaps.append("Selected manifest count limit reached")
+    for name in manifest[:25]:
         raw = bounded_text(repo, name)
         if raw is None:
             gaps.append("Unscanned or oversized package.json in selected scope")
@@ -223,9 +228,12 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
         except (ValueError, TypeError):
             gaps.append("Unable to parse a selected package.json")
             continue
-        scripts = obj.get("scripts", {}) if isinstance(obj, dict) else {}
+        scripts = obj.get("scripts", {}) if isinstance(obj, dict) else None
         if not isinstance(scripts, dict):
+            gaps.append("Invalid package script metadata")
             continue
+        if len(scripts) > 100:
+            gaps.append("Selected package script count limit reached")
         for k, v in list(scripts.items())[:100]:
             if isinstance(v, str) and NODE_INIT.search(v):
                 add("M01", name + ":scripts." + str(k),
@@ -246,8 +254,10 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
 
     cfg = sorted(x for x in entries
                  if any(Path(x).name.lower().startswith(n) for n in CONFIG_NAMES)
-                 and Path(x).suffix.lower() in (".ts", ".mts", ".js", ".mjs", ".cjs"))[:45]
-    for name in cfg:
+                 and Path(x).suffix.lower() in (".ts", ".mts", ".js", ".mjs", ".cjs"))
+    if len(cfg) > 45:
+        gaps.append("Selected configuration count limit reached")
+    for name in cfg[:45]:
         content = bounded_text(repo, name)
         if content is None:
             gaps.append("A relevant build or lint config was skipped")
@@ -261,6 +271,8 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
             add("M06", name, "Config has network and code-evaluation traits; inspect data flow",
                 risk="REVIEW")
     ignore = bounded_text(repo, ".gitignore")
+    if ignore is None and ".gitignore" in entries:
+        gaps.append("Selected Git ignore file was unavailable in the worktree")
     if ignore is not None:
         checked += 1
         for n, line in enumerate(ignore.splitlines(), 1):
@@ -272,8 +284,10 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
 
     font_paths = sorted(x for x in entries if
                         Path(x).suffix.lower() in FONT_SUFFIXES and
-                        ("/fonts/" in "/" + x.lower() or x.lower().endswith(".orc")))[:35]
-    for name in font_paths:
+                        ("/fonts/" in "/" + x.lower() or x.lower().endswith(".orc")))
+    if len(font_paths) > 35:
+        gaps.append("Selected font asset count limit reached")
+    for name in font_paths[:35]:
         raw = bounded_bytes(repo, name, max_bytes=160000)
         if raw is None:
             gaps.append("Oversized or missing font-like asset was not inspected")
@@ -288,6 +302,8 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
     for name in ("init", "temp_auto_push.bat"):
         raw = bounded_bytes(repo, name)
         if raw is None:
+            if name in entries:
+                gaps.append("Selected loader path was unavailable in the worktree")
             continue
         checked += 1
         if name == "temp_auto_push.bat":
@@ -297,8 +313,9 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
             add("M01", name, "Root init file has source-code traits; check launch path",
                 risk="REVIEW")
 
-    lock_files = sorted(x for x in entries if
-                        x == "package-lock.json" or x.endswith("/package-lock.json"))[:10]
+    lock_files = sorted(x for x in entries if x.rsplit("/", 1)[-1] == "package-lock.json")
+    if len(lock_files) > 10:
+        gaps.append("Selected npm lockfile count limit reached")
     checked_locks = 0
     try:
         releases = catalog_versions()
@@ -306,8 +323,8 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
         releases = set()
         gaps.append("Reviewed malicious-package catalog unavailable; M08 UNKNOWN")
     if not lock_files:
-        gaps.append("No package-lock.json in local worktree; other lock formats NOT_INSPECTED")
-    for name in lock_files:
+        exclusions.append("No package-lock.json in local worktree; other lock formats NOT_INSPECTED")
+    for name in lock_files[:10]:
         raw = bounded_bytes(repo, name, max_bytes=MAX_LOCK)
         if raw is None:
             gaps.append("npm lockfile skipped or over byte limit")
@@ -328,10 +345,11 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
         gaps.append("Finding limit reached; review is PARTIAL")
     return {
         "schema_version": 1, "version": VERSION,
-        "status": "SUSPECTED" if findings else "NO_INDICATOR_IN_CHECKED_PATHS",
+        "status": "SUSPECTED" if findings else "UNKNOWN" if gaps else "NO_INDICATOR_IN_CHECKED_PATHS",
+        "incomplete": bool(gaps),
         "findings": [dict(item, provenance="WORKTREE") for item in findings],
         "checked_files": checked, "checked_npm_locks": checked_locks,
-        "coverage_gaps": gaps, "network_requests": 0, "target_code_executed": False,
+        "coverage_gaps": exclusions + sorted(set(gaps)), "network_requests": 0, "target_code_executed": False,
         "scope": "LOCAL_WORKTREE_AND_TRACKED_NAMES_ONLY",
     }
 

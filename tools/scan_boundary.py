@@ -1,6 +1,7 @@
 """Local file and Git-index boundaries for the source scanner."""
 import hashlib
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -11,6 +12,13 @@ MAX_INDEX = 2_000_000
 MAX_NAMES_BYTES = 2_000_000
 MAX_NAMES = 10_000
 GIT_TIMEOUT = 10
+SENSITIVE = re.compile(
+    r"(?:^|/)(?:\.env(?:\.[^/]*)?|\.npmrc|id_rsa|id_ed25519|[^/]*\.(?:pem|p12|pfx|key))(?=/|$)", re.I,
+)
+
+
+def sensitive_path(name):
+    return bool(SENSITIVE.search(name))
 
 
 def linked(info):
@@ -98,10 +106,11 @@ def regular_file(path, limit):
 
 
 def repo_file(repo, name, limit):
-    if not source_path(name):
+    if not source_path(name) or sensitive_path(name):
         raise ValueError("File path is outside supported source scope")
     path = repo.joinpath(*name.split("/"))
-    directory_chain(path.parent)
+    if directory_chain(path.parent).st_dev != require_directory(repo).st_dev:
+        raise ValueError("File is on a different filesystem from the repository")
     return regular_file(path, limit)
 
 
@@ -110,7 +119,8 @@ def repo_regular_file(repo, name):
         return False
     path = repo.joinpath(*name.split("/"))
     try:
-        directory_chain(path.parent)
+        if directory_chain(path.parent).st_dev != require_directory(repo).st_dev:
+            return False
         info = path.lstat()
         return not linked(info) and stat.S_ISREG(info.st_mode) and info.st_nlink == 1
     except (OSError, ValueError):

@@ -353,7 +353,7 @@ class ScannerIntegrationTests(unittest.TestCase):
 
     def test_scan_keeps_runtime_and_source_evidence_separate(self):
         guard = mock.Mock()
-        guard.scan_home.return_value = {"status": "UNKNOWN"}
+        guard.scan_home.return_value = {"status": "NOT_DETECTED_IN_CHECKED_PATHS"}
         result = {"scope": "CURRENT_LOCAL_HOST", "status": "PARTIAL", "checks": [
             {"area": "Windows services", "controls": "A01", "source": "Fixture",
              "status": "OBSERVED", "evidence_class": "HOST_OBSERVED",

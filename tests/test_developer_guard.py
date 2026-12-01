@@ -143,6 +143,8 @@ class DeveloperGuardTests(unittest.TestCase):
             with mock.patch.object(guard, "CATALOG", Path(folder) / "absent.json"):
                 result = guard.scan_repo(repo, ["package-lock.json"])
             self.assertTrue(any("M08 UNKNOWN" in x for x in result["coverage_gaps"]))
+            self.assertEqual(result["status"], "UNKNOWN")
+            self.assertTrue(result["incomplete"])
 
     @unittest.skipUnless(shutil.which("git"), "Git CLI required")
     def test_default_witchdog_scan_includes_inert_malware_candidates(self):

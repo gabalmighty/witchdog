@@ -74,6 +74,14 @@ python3 tools/check_docs_style.py --all
 
 On Windows, use `py -3` for the Python commands.
 
+## Verify delivery to the default branch
+
+Review dependent pull requests in order. Do not treat a merge into another feature branch as delivery to `main`.
+Before you delete a stack branch, verify that its reviewed changes are on `main`.
+For a merge commit, check ancestry. For a squash merge, check the resulting files and regressions.
+Run the workflow checks and the relevant command examples against the exact commit you plan to release.
+Keep reusable Action pins on reviewed commits. Update the pins in a separate review.
+
 ## Write clear documents
 
 Follow [the Witch Dog writing rules](docs/writing-standard.md).

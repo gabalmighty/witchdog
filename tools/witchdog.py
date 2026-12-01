@@ -17,7 +17,6 @@ SOURCE_FILE_COUNT = 500
 SOURCE_BYTES = 8 * 1024 * 1024
 SKIP = {".git", ".witchdog", "node_modules", ".venv", "venv", ".next",
         "__pycache__", "dist", "build", "vendor", "target", ".terraform"}
-SECRET = re.compile(r"(^|/)(\.env(?:\.[^/]*)?|\.npmrc|id_rsa|id_ed25519|[^/]*\.(?:pem|p12|pfx|key))$", re.I)
 EXAMPLE = re.compile(r"\.(?:example|sample|template|dist)$", re.I)
 DEV = re.compile(r"(?:--host(?:=|\s+)(?:0\.0\.0\.0|::)|(?:vite|react-router)\s+dev\s+--host(?:\s|$))", re.I)
 PUBLIC = re.compile(r"(?:\.(?:sql|dump|har|pem|key|p12|pfx)$|(?:^|[/_-])(?:backup|payroll|private|credential|export)(?:[/_.-]|$))", re.I)
@@ -219,6 +218,7 @@ def inspect(repo, root, *, dependencies=None, source_sast=False, include_git_pro
     else:
         index_files = BOUNDARY.read_index(repo, root)
     files = [path for path in (index_files or []) if BOUNDARY.source_path(path)]
+    content_paths = [path for path in files if not BOUNDARY.sensitive_path(path)]
     relative_repo = repo.relative_to(root)
     out = []
     coverage_gaps = []
@@ -229,7 +229,7 @@ def inspect(repo, root, *, dependencies=None, source_sast=False, include_git_pro
     if git_report and any(record["status"] in ("UNKNOWN", "PARTIAL") for record in git_report["coverage"].values()):
         coverage_gaps.append("Offline Git provenance was incomplete")
     lock_status, matched = ("UNKNOWN", False) if dependencies is None else dependencies.inspect(
-        repo, safe(relative_repo.as_posix()), index_files,
+        repo, safe(relative_repo.as_posix()), content_paths if index_files is not None else None,
     )
     control_status = "STALE" if lock_status == "STALE" else "WARN" if matched else "UNKNOWN"
     for control in ("B02", "B08"):
@@ -240,7 +240,7 @@ def inspect(repo, root, *, dependencies=None, source_sast=False, include_git_pro
         finding(out, "F01", "UNKNOWN", ".git", "Git index unavailable; source coverage incomplete",
                 provenance="INDEX")
     else:
-        sensitive = [p for p in files if SECRET.search(p) and not EXAMPLE.search(p)]
+        sensitive = [p for p in files if BOUNDARY.sensitive_path(p) and not EXAMPLE.search(p)]
         for p in sensitive[:15]:
             finding(out, "E01", "WARN", p, "Tracked secret-like file name; value NOT read", provenance="INDEX")
         if not sensitive:
@@ -248,7 +248,7 @@ def inspect(repo, root, *, dependencies=None, source_sast=False, include_git_pro
                     "No secret-like tracked paths; secret contents, refs, history and CI artifacts NOT assessed",
                     provenance="INDEX")
     tracked_count = len(files)
-    files = [path for path in files if developer.allowed_path(path)]
+    files = [path for path in content_paths if developer.allowed_path(path)]
     package_files = [p for p in files if p.rsplit("/", 1)[-1] == "package.json" and
                      len(Path(p).parts) <= 5 and "node_modules" not in p]
     if not package_files and developer.regular_file(repo, "package.json"):
@@ -287,8 +287,9 @@ def inspect(repo, root, *, dependencies=None, source_sast=False, include_git_pro
     for p in files:
         if p.startswith("public/") and PUBLIC.search(p):
             finding(out, "E03", "WARN", p, "Filename-only sensitive public file heuristic; no contents inspected")
-    config_coverage = source_pass(repo, index_files, out, guard=developer)
-    sast_coverage = (source_pass(repo, index_files, out, sast=True, guard=developer) if source_sast else {
+    source_paths = content_paths if index_files is not None else None
+    config_coverage = source_pass(repo, source_paths, out, guard=developer)
+    sast_coverage = (source_pass(repo, source_paths, out, sast=True, guard=developer) if source_sast else {
         "control": "D09-SAST", "status": "UNKNOWN", "files_checked": 0,
         "coverage_gaps": ["Optional SAST was not enabled"],
     })
@@ -311,6 +312,8 @@ def inspect(repo, root, *, dependencies=None, source_sast=False, include_git_pro
         finding(out, "M00", "UNKNOWN", "developer malware patterns",
                 "Developer guard unavailable; no malware-clearance claim")
         coverage_gaps.append("Developer guard could not run")
+    if guard.get("incomplete"):
+        coverage_gaps.append("Selected developer-malware checks were incomplete")
     finding(out, "A03", "UNKNOWN", "source vs deployed runtime",
             "No authenticated deployed-image/commit/digest evidence was collected",
             evidence_class="UNKNOWN", provenance="NOT_INSPECTED")
@@ -339,6 +342,7 @@ def report_md(doc):
     lines = ["# Witch Dog local audit", "",
              "> PRIVATE LOCAL REPORT. Do not publish client information in public Witch Dog issues.", "",
              "UTC: " + doc["timestamp_utc"], "",
+             "Collection status: **" + safe(doc.get("status", "UNKNOWN")) + "**.",
              "Host: " + safe(doc["host"]["system"]) + " / " + safe(doc["host"]["release"]), "",
              "Known home loader artifacts: " +
              safe(doc["host"].get("developer_loader_artifacts", {}).get("status", "UNKNOWN")),
@@ -447,6 +451,8 @@ def scan(root, output, max_repos, database=None, *, include_inventory=False, sou
         data["coverage_gaps"].append("No git roots found in authorized scan scope")
     if include_inventory and data["host"].get("inventory", {}).get("status") != "OBSERVED":
         gaps.append("Requested local host inventory was incomplete")
+    if data["host"].get("developer_loader_artifacts", {}).get("status") == "UNKNOWN":
+        gaps.append("Local developer-loader filename checks were incomplete")
     if not host_only:
         dependencies = dependency_audit(database)
         for path in targets:
@@ -462,10 +468,11 @@ def scan(root, output, max_repos, database=None, *, include_inventory=False, sou
         dependency_report["timestamp_utc"] = data["timestamp_utc"]
         data["dependency_report"] = dependency_report["status"]
         BOUNDARY.write_new(output, output_info, "dependencies.json", json.dumps(dependency_report, indent=2) + "\n")
-    BOUNDARY.write_new(output, output_info, "report.md", report_md(data))
-    BOUNDARY.write_new(output, output_info, "scan.json", json.dumps(data, indent=2) + "\n")
     suspected = sum(repo.get("developer_malware_status") == "SUSPECTED" for repo in data["repos"])
     partial_repos = sum(bool(repo.get("coverage_gaps")) for repo in data["repos"])
+    data["status"] = "PARTIAL" if gaps or partial_repos else "COLLECTED"
+    BOUNDARY.write_new(output, output_info, "report.md", report_md(data))
+    BOUNDARY.write_new(output, output_info, "scan.json", json.dumps(data, indent=2) + "\n")
     if host_only:
         print(f"Witch Dog host: local report written, {len(gaps)} coverage gaps")
     else:

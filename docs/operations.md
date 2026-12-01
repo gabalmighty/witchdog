@@ -20,6 +20,7 @@ Use a new report folder outside scanned repositories. The scanner does not overw
 Restrict access to the report parent before you run. On Windows, check the inherited access control list.
 Do not use a run folder as completed evidence if `scan.json` is missing or cannot be parsed.
 Exit code `2` also covers discovery gaps and incomplete baseline source evidence. Read the report when present.
+`COLLECTED` means the requested checks produced evidence. It does not mean the target passed a security assessment.
 
 The scanner reads a bounded copy of each supported Git index in a temporary directory.
 It does not load target Git configuration or follow Gitfiles to another repository.
@@ -31,6 +32,7 @@ Dockerfile F06 checks each declared base image. A pinned digest is only source e
 See [source configuration checks](source-controls.md) for rule coverage, limits, and optional Python static analysis.
 
 An E01 filename check is not a content or history secret scan. It must remain UNKNOWN until a trusted scanner verifies those surfaces.
+The baseline warns on sensitive filenames and excludes their contents from source and configuration checks.
 
 ## Opt-in local host inventory
 
@@ -39,6 +41,9 @@ Get approval for the current host before you add `--host-inventory`.
 Run from a trusted Witch Dog checkout with an unprivileged account.
 
 Use this option only on a trusted operating system with local system paths.
+
+To inventory only the current machine, use `host --output .witchdog/machine-01 --host-inventory`.
+The `host` command does not discover repositories. The examples below include repository discovery.
 
 Linux:
 

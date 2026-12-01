@@ -27,21 +27,6 @@ class Unavailable(Exception):
     """An approved check could not complete. Messages must be static."""
 
 
-def git_executable(scope):
-    """Use a trusted absolute PATH entry, never a target or current folder search."""
-    name = "git.exe" if os.name == "nt" else "git"
-    for entry in os.get_exec_path():
-        directory = Path(entry)
-        if (directory.is_absolute() and not directory.anchor.startswith("\\\\") and
-                not directory.is_relative_to(scope)):
-            candidate = (directory / name).resolve()
-            if (not candidate.anchor.startswith("\\\\") and
-                    not candidate.is_relative_to(scope) and candidate.is_file() and
-                    os.access(candidate, os.X_OK)):
-                return candidate
-    raise Unavailable("Trusted Git executable unavailable")
-
-
 class LocalGit:
     def __init__(self, executable, scratch, objects):
         self.scratch = scratch
@@ -120,18 +105,14 @@ def metadata_type(path, guard):
 
 
 def local_bytes(path, limit, guard):
-    info = metadata_type(path, guard)
-    if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
-        raise Unavailable("Git metadata file exceeds its cap or has an unsupported type")
-    with path.open("rb") as stream:
-        data = stream.read(limit + 1)
-    if len(data) > limit:
-        raise Unavailable("Git metadata byte cap reached")
-    return data
+    if metadata_type(path, guard).st_dev != metadata_type(path.parent, guard).st_dev:
+        raise Unavailable("Git metadata crosses a filesystem boundary")
+    return guard.BOUNDARY.regular_file(path, limit)
 
 
 def git_entries(source, guard, git, limit):
     """Visit local metadata with entry and depth caps, without following links."""
+    device = metadata_type(source, guard).st_dev
     pending = [(source, 0)]
     count = 0
     while pending:
@@ -145,7 +126,10 @@ def git_entries(source, guard, git, limit):
                 if count > limit:
                     raise Unavailable("Git metadata entry cap reached")
                 path = Path(entry.path)
-                if stat.S_ISDIR(metadata_type(path, guard).st_mode):
+                info = metadata_type(path, guard)
+                if info.st_dev != device:
+                    raise Unavailable("Git metadata crosses a filesystem boundary")
+                if stat.S_ISDIR(info.st_mode):
                     pending.append((path, depth + 1))
                 else:
                     yield path
@@ -154,13 +138,16 @@ def git_entries(source, guard, git, limit):
 def snapshot(repo, git, guard):
     """Use only copied ref/index metadata and the primary local object store."""
     original, scratch = repo / ".git", git.scratch
-    if not stat.S_ISDIR(metadata_type(original, guard).st_mode):
+    repo_device = guard.BOUNDARY.directory_chain(repo).st_dev
+    metadata = metadata_type(original, guard)
+    if not stat.S_ISDIR(metadata.st_mode) or metadata.st_dev != repo_device:
         raise Unavailable("Gitfiles and linked worktrees are outside the supported scope")
     for name in ("commondir", "reftable"):
         if os.path.lexists(original / name):
             raise Unavailable("Shared Git metadata or reftable is outside the supported scope")
     objects = original / "objects"
-    if not stat.S_ISDIR(metadata_type(objects, guard).st_mode):
+    object_metadata = metadata_type(objects, guard)
+    if not stat.S_ISDIR(object_metadata.st_mode) or object_metadata.st_dev != repo_device:
         raise Unavailable("Local Git objects directory unavailable")
     info = objects / "info"
     if os.path.lexists(info) and not stat.S_ISDIR(metadata_type(info, guard).st_mode):
@@ -180,11 +167,10 @@ def snapshot(repo, git, guard):
     config = original / "config"
     object_format = b"sha1"
     if os.path.lexists(config):
-        # Query only format keys. Target config is never installed in the Git directory.
-        config_info = metadata_type(config, guard)
-        if not stat.S_ISREG(config_info.st_mode) or config_info.st_size > 128_000:
-            raise Unavailable("Git config exceeds its size cap or has an unsupported type")
-        raw = git.run(("config", "--file", str(config), "--no-includes", "--null", "--get-regexp",
+        # Query only format keys from a bounded copy. Never install target config.
+        copied = scratch / "source-config"
+        copied.write_bytes(local_bytes(config, 128_000, guard))
+        raw = git.run(("config", "--file", str(copied), "--no-includes", "--null", "--get-regexp",
                        r"^(extensions\.(objectformat|refstorage|partialclone)|remote\..+\.promisor)$"),
                       4096, allowed=(0, 1))
         for record in raw.split(b"\0")[:-1]:
@@ -373,13 +359,13 @@ def inspect(repo, guard, scope=None):
               "status": "UNKNOWN"}
     files = None
     try:
-        if repo.anchor.startswith("\\\\"):
-            raise Unavailable("Git provenance requires a local filesystem path")
+        repo = guard.BOUNDARY.local_path(repo)
         scope = repo if scope is None else scope
-        executable = git_executable(scope)
-        temp_parent = Path(tempfile.gettempdir()).resolve()
-        if temp_parent.is_relative_to(repo) or temp_parent.anchor.startswith("\\\\"):
+        executable = guard.BOUNDARY.trusted_git(repo, scope)
+        temp_parent = guard.BOUNDARY.local_path(Path(tempfile.gettempdir()))
+        if temp_parent.is_relative_to(scope):
             raise Unavailable("Git scratch directory must be local and outside the target repository")
+        guard.BOUNDARY.directory_chain(temp_parent)
         with tempfile.TemporaryDirectory(prefix="witchdog-git-", dir=temp_parent) as folder:
             git = LocalGit(executable, Path(folder).resolve(), repo / ".git" / "objects")
             version = git.run(("--version",), 120).strip()

@@ -74,6 +74,16 @@ class BoundaryTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(boundary.source_path(path))
 
+    def test_sensitive_yaml_uses_name_only_and_never_opens_content(self):
+        path = self.repo / ".env.fixture.yaml"
+        path.write_text("privileged: true\n", encoding="utf-8")
+        with (mock.patch.object(boundary, "read_index", return_value=[path.name]),
+              mock.patch.object(os, "open", wraps=os.open) as opened):
+            result = scanner.inspect(self.repo, self.root, source_sast=True)
+        self.assertEqual([(row["control"], row["status"]) for row in result["findings"]
+                          if row["control"] == "E01"], [("E01", "WARN")])
+        self.assertFalse(any(arg.args and arg.args[0] == path for arg in opened.call_args_list))
+
     def test_scan_refuses_existing_or_target_output(self):
         (self.repo / ".git").mkdir()
         output = self.root / "existing"
@@ -106,6 +116,7 @@ class BoundaryTests(unittest.TestCase):
             self.assertEqual(scanner.scan(self.repo, output, 25), 2)
         evidence = json.loads((output / "scan.json").read_text("utf-8"))
         self.assertIn("Git index unavailable or unsupported", evidence["repos"][0]["coverage_gaps"])
+        self.assertEqual(evidence["status"], "PARTIAL")
 
     def test_exact_repo_cap_is_not_a_coverage_gap(self):
         (self.repo / ".git").mkdir()
@@ -127,4 +138,5 @@ class BoundaryTests(unittest.TestCase):
         dependencies.assert_not_called()
         report = json.loads((output / "scan.json").read_text("utf-8"))
         self.assertEqual(report["scope"], "CURRENT_LOCAL_HOST")
+        self.assertEqual(report["status"], "COLLECTED")
         self.assertFalse((output / "dependencies.json").exists())

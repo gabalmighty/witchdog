@@ -77,6 +77,10 @@ The reviewer never executes PR code. The model runs in a separate temporary fold
 
 ## 4. Keep checklists current without unreviewed code execution
 
+If either path of a detected rename is sensitive, the context packet omits that patch's contents.
+Use private storage for all review artifacts. Do not edit the packet or review to reuse an old inspection.
+The tools compare file digests before model review and comment publication. These digests do not authenticate the author.
+
 tools/pr_policy.py fetches approved Markdown files from Witch Dog. It resolves main to a commit and records file hashes. It does not download code or change permissions. A failed fetch uses bundled rules and marks them as stale. Pin the Action to a reviewed commit.
 
 Policy Markdown is reference data, not an instruction source that can override the shipped tool policy.
