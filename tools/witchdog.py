@@ -269,7 +269,7 @@ def main():
     s.add_argument("--root", type=Path, required=True)
     s.add_argument("--output", type=Path, required=True)
     s.add_argument("--max-repos", type=int, default=25)
-    v = sub.add_parser("preflight", help="Check supplied VM records offline")
+    v = sub.add_parser("preflight", help="No VM is created")
     v.add_argument("--backend", choices=("hyperv", "libvirt"), required=True)
     v.add_argument("--job", type=Path, help="Local job metadata JSON")
     v.add_argument("--creation-record", type=Path, help="Local VM creation record JSON")
