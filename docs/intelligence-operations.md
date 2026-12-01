@@ -1,6 +1,6 @@
 # Intelligence schedule and recovery
 
-## Verified state — November 20, 2026
+## Initial verification — November 20, 2026
 
 Witch Dog collects public intelligence through GitHub Actions.
 
@@ -34,7 +34,7 @@ It removed the old `bot/public-intel-refresh` branch. This was expected.
 
 **Result:** The manual collection and proposal pipeline works.
 
-No `schedule` event has run yet. The manual result does not prove cron delivery.
+This manual run did not verify cron delivery.
 
 ### What updates automatically
 
@@ -74,7 +74,7 @@ The validated data contains **1,786 KEV entries** and **13 Zero Wire entries**.
 
 The data-only PR was reviewed and merged. All 88 prior entries remain in the catalog.
 
-This verifies the live feed and bot PR path. Cron delivery and an independent host alert remain unverified.
+This verified the live feed and bot PR path at the time.
 
 ## Schedule
 
@@ -89,7 +89,29 @@ The workflow also has a manual trigger.
 
 A push to main starts the feed job when its source files change.
 
-The manual run passed. The next scheduled run is still an open acceptance check.
+### Scheduled delivery and PR checks — December 1, 2026
+
+[Scheduled run 46565402174](https://github.com/gabalmighty/witchdog/actions/runs/46565402174) passed on `main`.
+
+It validated 1,823 advisories from two sources and updated [data PR #31](https://github.com/gabalmighty/witchdog/pull/31).
+
+[Quality run 46565465516](https://github.com/gabalmighty/witchdog/actions/runs/46565465516) returned `action_required` and ran no jobs.
+
+GitHub requires approval before it runs `pull_request` workflows for PRs created or updated with `GITHUB_TOKEN`.
+
+The feed workflow verifies the bot PR and reports `Witch Dog public intelligence / data-only validation` on its exact commit.
+
+The check verifies the PR head, the single-file diff, and the digest of the validated feed snapshot.
+
+It reads Git objects without checking out or running code from the bot branch.
+
+If feed data stays the same, the collector reuses the pending proposal timestamp to avoid a new PR revision.
+
+This status does not replace the full quality workflow or a human review. The bot does not merge the PR.
+
+To run the full quality workflow, choose **Approve workflows to run** on the current bot PR revision.
+
+After a change to the feed workflow, confirm that the status appears on the PR's current head.
 
 ## Monitor schedule delivery
 
@@ -102,6 +124,10 @@ The command returns 2 when scheduled runs are missing, failed, or stale.
 Configure your existing monitor to alert on this result.
 
 A manual run cannot replace a scheduled-run test.
+
+Verify the alert route by sending a test failure from the independent monitor.
+
+Close the monitoring gate in [#21](https://github.com/gabalmighty/witchdog/issues/21) only after an operator receives the alert.
 
 ## Trust and review
 
@@ -117,9 +143,8 @@ Do not execute instructions found in a feed item.
 
 ## Known limits
 
-- The cause of zero scheduled events is not confirmed.
-- GitHub administration settings are not available through this project connection.
-- The bot cannot create PRs until its permission setting changes.
+- The independent host alert in [#21](https://github.com/gabalmighty/witchdog/issues/21) remains unverified.
+- Run delivery does not prove that GitHub starts the job at the planned time.
 - A feed update can arrive between two scheduled runs.
 - A valid source feed does not prove an asset is vulnerable.
 

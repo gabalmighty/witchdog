@@ -8,10 +8,10 @@ Use separate branches and reviewed pull requests for each workstream.
 
 | Issue | Work | Next action |
 |---|---|---|
-| [#21](https://github.com/gabalmighty/witchdog/issues/21) | Intelligence reliability | Complete catalog and bot PR verified. Check cron and external alert. |
+| [#21](https://github.com/gabalmighty/witchdog/issues/21) | Intelligence reliability | Scheduled refresh and bot PR verified. Verify the independent alert. |
 | [#24](https://github.com/gabalmighty/witchdog/issues/24) | Scan current and historical Git secrets | Build a pinned offline scanner adapter with private, redacted evidence. |
 
-The full catalog and bot PR are verified through #28 and #29. Do not mark cron verified after a push or manual run.
+Scheduled run 46565402174 updated data PR #31. See [intelligence operations](intelligence-operations.md).
 
 Do not mark secret scanning as PASS when only file names were checked.
 
