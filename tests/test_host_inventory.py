@@ -343,7 +343,7 @@ class ScannerIntegrationTests(unittest.TestCase):
                 with mock.patch.object(sys, "argv", command + flag):
                     self.assertEqual(scanner.main(), 0)
                 scan.assert_called_with(Path("fixtures"), Path("results"), 25,
-                                        include_inventory=value, database=None)
+                                        include_inventory=value, database=None, source_sast=False)
             with (mock.patch.object(sys, "argv", command + ["--host-inv"]), redirect_stderr(io.StringIO()),
                   self.assertRaises(SystemExit) as error):
                 scanner.main()

@@ -13,6 +13,10 @@ import sys
 from pathlib import Path
 
 VERSION = "0.3.0"
+SOURCE_FILE_LIMIT = 262144
+SOURCE_FILE_COUNT = 500
+SOURCE_BYTES = 8 * 1024 * 1024
+TRACKED_LIMIT = 10000
 SKIP = {".git", ".witchdog", "node_modules", ".venv", "venv", ".next",
         "__pycache__", "dist", "build", "vendor", "target", ".terraform"}
 SECRET = re.compile(r"(^|/)(\.env(?:\.[^/]*)?|\.npmrc|id_rsa|id_ed25519|[^/]*\.(?:pem|p12|pfx|key))$", re.I)
@@ -125,16 +129,89 @@ def tracked(repo):
         if res.returncode or len(res.stdout) > 2_000_000:
             return None
         return [b.decode("utf-8", errors="replace")
-                for b in res.stdout.split(b"\0") if b][:10000]
+                 for b in res.stdout.split(b"\0") if b][:TRACKED_LIMIT]
     except (OSError, subprocess.TimeoutExpired):
         return None
 
-def finding(items, code, status, evidence, why, evidence_class="SOURCE_DECLARED"):
+def finding(items, code, status, evidence, why, *, line=None, evidence_class="SOURCE_DECLARED"):
     if len(items) < 120:
-        items.append({"control": code, "status": status, "evidence": safe(evidence),
+        suffix = ":" + str(line) if line else ""
+        items.append({"control": code, "status": status, "evidence": safe(evidence, 200 - len(suffix)) + suffix,
                       "reason": safe(why, 300), "evidence_class": evidence_class})
 
-def inspect(repo, root, *, dependencies=None):
+
+def bounded_source(repo, path, remaining):
+    relative = Path(path)
+    candidate = repo / relative
+    if (relative.anchor or ".." in relative.parts or (os.name == "nt" and re.search(r"[\\:]", path))
+            or candidate.resolve(strict=True) != candidate):
+        raise OSError("Source path uses a link or leaves the repository")
+    if not candidate.is_file():
+        raise OSError("Source path is not a regular file")
+    limit = min(SOURCE_FILE_LIMIT, remaining)
+    if candidate.stat().st_size > limit:
+        raise OSError("Source file exceeds the byte limit")
+    with candidate.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise OSError("Source file exceeds the byte limit")
+    return raw
+
+
+def source_pass(repo, files, out, *, sast=False):
+    module_name = "source_sast" if sast else "source_config"
+    control = "D09-SAST" if sast else "SOURCE-CONFIG"
+    coverage = {"control": control, "status": "UNKNOWN", "files_checked": 0, "coverage_gaps": []}
+    gaps = coverage["coverage_gaps"]
+    if files is None:
+        gaps.append("Git index unavailable")
+        return coverage
+    try:
+        module = trusted_module(module_name)
+    except (OSError, ValueError, ImportError, SyntaxError):
+        gaps.append("Bundled scanner unavailable")
+        return coverage
+    if sast:
+        coverage.update(engine=module.ENGINE_VERSION, rule_set=module.RULESET_VERSION)
+    if len(files) >= TRACKED_LIMIT:
+        gaps.append("Tracked path limit reached")
+    repo = repo.resolve()
+    remaining, visited = SOURCE_BYTES, 0
+    for path in dict.fromkeys(files):
+        kind = "python" if sast else module.config_kind(path)
+        if not kind or (sast and not path.lower().endswith(".py")):
+            continue
+        if visited >= SOURCE_FILE_COUNT or remaining <= 0:
+            gaps.append("Source file or byte budget exhausted")
+            break
+        visited += 1
+        try:
+            source = bounded_source(repo, path, remaining)
+            remaining -= len(source)
+            text = source.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+            checks = module.findings(text) if sast else module.config_findings(text, kind)
+            for rule, status, line, reason in checks:
+                if status == "UNKNOWN" and "Some source checks were incomplete" not in gaps:
+                    gaps.append("Some source checks were incomplete")
+                if len(out) >= 120:
+                    gaps.append("Finding budget reached")
+                    return coverage
+                finding(out, rule, status, path, reason, line=line)
+            coverage["files_checked"] += 1
+        except (OSError, UnicodeError, SyntaxError, ValueError, RuntimeError) as exc:
+            if "Some source files could not be checked" not in gaps:
+                gaps.append("Some source files could not be checked")
+            line = exc.lineno if isinstance(exc, SyntaxError) else None
+            finding(out, control, "UNKNOWN", path,
+                    "Source input unavailable, invalid, unsupported or outside scan limits", line=line)
+    if not gaps:
+        coverage["status"] = "TESTED" if coverage["files_checked"] else ("UNKNOWN" if sast else "N/A")
+        if sast and not coverage["files_checked"]:
+            gaps.append("No tracked Python files")
+    return coverage
+
+
+def inspect(repo, root, *, dependencies=None, source_sast=False):
     index_files = tracked(repo)
     files = index_files or []
     relative_repo = repo.relative_to(root)
@@ -184,38 +261,11 @@ def inspect(repo, root, *, dependencies=None):
     for p in files:
         if p.startswith("public/") and PUBLIC.search(p):
             finding(out, "E03", "WARN", p, "Filename-only sensitive public file heuristic; no contents inspected")
-        if p.startswith(".github/workflows/") and p.endswith((".yml", ".yaml")):
-            raw = small(repo / p)
-            if raw and "pull_request_target" in raw:
-                finding(out, "F04", "WARN", p, "Review privileged CI event and untrusted inputs")
-        if Path(p).name.lower().startswith("dockerfile"):
-            raw = small(repo / p)
-            if raw:
-                for n, line in enumerate(raw.splitlines(), 1):
-                    match = re.match(r"^\s*FROM\s+(.+?)(?:\s+#.*)?$", line, re.I)
-                    if not match:
-                        continue
-                    parts = match.group(1).split()
-                    i = 0
-                    while i < len(parts) and parts[i].startswith("--"):
-                        if parts[i].lower() == "--platform":
-                            i += 2
-                        else:
-                            i += 1
-                    image = parts[i] if i < len(parts) else ""
-                    if not image or "$" in image or image.startswith("--"):
-                        status, reason = ("UNKNOWN",
-                            "Dynamic/invalid Docker base image; resolved digest and running image UNKNOWN")
-                    elif image.lower() == "scratch":
-                        status, reason = ("N/A",
-                            "Docker scratch base has no registry digest; running image UNKNOWN")
-                    elif re.search(r"@sha256:[a-f0-9]{64}$", image, re.I):
-                        status, reason = ("PASS",
-                            "Image reference has a SHA-256 digest; source declaration only; running image UNKNOWN")
-                    else:
-                        status, reason = ("WARN",
-                            "Base image lacks a valid SHA-256 digest; source declaration only; running image UNKNOWN")
-                    finding(out, "F06", status, p + ":" + str(n), reason)
+    config_coverage = source_pass(repo, index_files, out)
+    sast_coverage = (source_pass(repo, index_files, out, sast=True) if source_sast else {
+        "control": "D09-SAST", "status": "UNKNOWN", "files_checked": 0,
+        "coverage_gaps": ["Optional SAST was not enabled"],
+    })
     if ".gitmodules" in files:
         finding(out, "F01", "WARN", ".gitmodules", "Verify gitlink, tracked branch and built artifact alignment")
     try:
@@ -238,6 +288,7 @@ def inspect(repo, root, *, dependencies=None):
             evidence_class="UNKNOWN")
     return {"repo": safe(relative_repo), "tracked_count": len(files),
             "evidence_class": "SOURCE_DECLARED", "findings": out,
+            "source_config": config_coverage, "source_sast": sast_coverage,
             "developer_guard": {
                 "status": guard["status"],
                 "checked_files": guard["checked_files"],
@@ -281,11 +332,19 @@ def report_md(doc):
         lines.append("- Offline lockfile comparison: **" + safe(doc["dependency_report"]) +
                      "**. See `dependencies.json` for evidence and coverage.")
     for repo in doc["repos"]:
-        lines.extend(["", "## " + repo["repo"], "",
-                      "| Control | Status | Evidence class | Evidence | Explanation |",
-                      "|---|---|---|---|---|"])
+        lines.extend(["", "## " + repo["repo"], ""])
         for gap in repo.get("developer_guard", {}).get("coverage_gaps", []):
             lines.append("- Developer guard coverage gap: " + safe(gap))
+        for key, label in (("source_config", "Source configuration"), ("source_sast", "D09-SAST")):
+            coverage = repo.get(key, {})
+            lines.append("- " + label + ": **" + safe(coverage.get("status", "UNKNOWN")) + "**")
+            if "engine" in coverage:
+                lines.append("  - Engine: " + safe(coverage["engine"]) +
+                             "; rule set: " + safe(coverage["rule_set"]))
+            for gap in coverage.get("coverage_gaps", []):
+                lines.append("  - Coverage gap: " + safe(gap))
+        lines.extend(["", "| Control | Status | Evidence class | Evidence | Explanation |",
+                      "|---|---|---|---|---|"])
         for item in repo["findings"]:
             lines.append("| " + item["control"] + " | " + item["status"] + " | " +
                          item["evidence_class"] + " | " + item["evidence"] + " | " +
@@ -294,7 +353,7 @@ def report_md(doc):
               "No secrets were intentionally read. No host configurations were changed.", ""]
     return "\n".join(lines)
 
-def scan(root, output, max_repos, *, include_inventory=False, database=None):
+def scan(root, output, max_repos, *, include_inventory=False, database=None, source_sast=False):
     root = root.expanduser().resolve(strict=True)
     repos, gaps = discover(root, max_repos=max_repos)
     data = {"schema_version": 1, "version": VERSION,
@@ -308,7 +367,7 @@ def scan(root, output, max_repos, *, include_inventory=False, database=None):
     dependencies = dependency_audit(database)
     for path in repos:
         if path.resolve() != Path(__file__).resolve().parents[1]:
-            data["repos"].append(inspect(path, root, dependencies=dependencies))
+            data["repos"].append(inspect(path, root, dependencies=dependencies, source_sast=source_sast))
     dependency_report = dependencies.report(gaps) if dependencies is not None else {
         "schema_version": 1, "matcher_version": None, "status": "UNKNOWN",
         "database": {"status": "UNKNOWN", "reason": "Offline lockfile matcher unavailable"},
@@ -336,6 +395,8 @@ def main():
     s.add_argument("--host-inventory", action="store_true",
                    help="Opt in to read-only inventory of this approved local host")
     s.add_argument("--dependency-db", type=Path, help="Reviewed local exact-version advisory snapshot")
+    s.add_argument("--source-sast", action="store_true",
+                   help="Enable bundled offline Python static analysis")
     v = sub.add_parser("preflight", help="No VM is created")
     v.add_argument("--backend", choices=("hyperv", "libvirt"), required=True)
     args = p.parse_args()
@@ -348,7 +409,7 @@ def main():
         p.error("--max-repos must be between 1 and 250")
     try:
         return scan(args.root, args.output, args.max_repos, include_inventory=args.host_inventory,
-                    database=args.dependency_db)
+                    database=args.dependency_db, source_sast=args.source_sast)
     except (OSError, ValueError) as exc:
         print("Witch Dog HOLD: " + safe(exc), file=sys.stderr)
         return 2
