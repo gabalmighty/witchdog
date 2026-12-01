@@ -124,12 +124,17 @@ After a change to the feed workflow, confirm that the status appears on the PR's
 The separate Telegram workflow runs at 09:17 Manila time (01:17 UTC).
 It compares published `main` snapshots at two daily cutoffs.
 It does not read pending data PRs or query the source feeds directly.
-If the published data does not change, it skips inference and Telegram delivery.
+On a scheduled run, no published changes means no inference or Telegram delivery.
 A missed daily run is not replayed.
+
+The Telegram brief shows the Manila time window and separates the two public sources.
+Each source has counts for total, added, updated, and removed entries.
+CISA entries show linked vulnerability IDs, products, and due dates.
+Zero Wire entries show linked headlines. The brief lists up to three entries per source.
 
 Qwen3 8B runs locally through Ollama and selects one lead topic from a fixed list.
 The model gets change counts and up to eight validated vulnerability IDs, not feed prose.
-If the model fails, the brief still contains the verified counts and IDs.
+If the model fails, the brief still contains the verified source sections.
 The GitHub Actions job summary shows whether the model contributed.
 
 ### Configure Telegram
@@ -139,12 +144,11 @@ The GitHub Actions job summary shows whether the model contributed.
 3. Add the repository secret `TELEGRAM_BOT_TOKEN`.
 4. Add the repository secret `TELEGRAM_CHAT_ID`.
 5. Open **Actions → Witch Dog daily Telegram brief → Run workflow** on `main`.
-6. Leave `send_test` off to test inference without sending a message.
-7. Run it again with `send_test` on to send a labeled synthetic message.
-8. Confirm that the message arrives and that the job summary reports the model result.
+6. Leave `send_brief` off to preview the latest 24 hours of published data in Actions.
+7. Turn on `send_brief` to send that real-data brief, even if the snapshots match.
 
 Only the delivery step receives the secrets. Do not paste them into an issue, prompt, or workflow file.
-GitHub re-runs do not resend Telegram messages. Start a new manual run to test delivery again.
+GitHub re-runs do not resend Telegram messages. Start a new manual run to send again.
 
 ## Monitor schedule delivery
 
