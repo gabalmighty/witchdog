@@ -16,6 +16,16 @@ Run as an unprivileged user. Keep the scan output in private storage.
 
 The baseline scanner does not change source files or scan remote hosts.
 
+Use a new report folder outside scanned repositories. The scanner does not overwrite a previous run.
+Restrict access to the report parent before you run. On Windows, check the inherited access control list.
+Use `scan.json` as the completion record. If it is missing, do not use the folder as completed evidence.
+Exit code `2` also covers discovery gaps and incomplete baseline source evidence. Read the report when present.
+
+The scanner reads a bounded copy of each supported Git index in a temporary directory.
+It does not load target Git configuration or follow Gitfiles to another repository.
+Unsupported Git index layouts, linked paths, or files above the limits leave gaps. Do not treat those gaps as a pass.
+Use a stable local copy. These checks do not isolate the scanner from concurrent changes by a privileged process.
+
 Dockerfile F06 checks each declared base image. A pinned digest is only source evidence.
 
 An E01 filename check is not a content or history secret scan. It must remain UNKNOWN until a trusted scanner verifies those surfaces.

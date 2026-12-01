@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -69,7 +70,7 @@ class VMPreflightTests(unittest.TestCase):
         output = io.StringIO()
         with (mock.patch.object(sys, "argv", args),
               mock.patch.object(witchdog, "host", side_effect=AssertionError("Host probe")),
-              mock.patch.object(witchdog.subprocess, "run", side_effect=AssertionError("External command")),
+              mock.patch.object(subprocess, "Popen", side_effect=AssertionError("External command")),
               contextlib.redirect_stdout(output)):
             self.assertEqual(witchdog.main(), 2)
         report = json.loads(output.getvalue())

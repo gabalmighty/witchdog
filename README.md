@@ -39,7 +39,8 @@ git checkout --detach REVIEWED_COMMIT
 ```
 
 Run the examples from the Witch Dog folder. On Windows PowerShell, replace `python3` with `py -3`.
-Choose a new local, access-restricted output folder for each run. `.witchdog/` is Git-ignored, not access control.
+Choose a new report folder outside the scanned repositories. `.witchdog/` is Git-ignored, not access control.
+Restrict access to the report parent before you run the scanner.
 
 ## Machine scan
 

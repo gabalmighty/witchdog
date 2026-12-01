@@ -6,6 +6,7 @@ The catalog is reviewed local DATA. All matches are candidates, not malware proo
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 from pathlib import Path
@@ -38,23 +39,28 @@ def path_text(value: str) -> str:
                    else "_" for c in str(value).replace("\n", " ").replace("\r", " "))[:230]
 
 
+def load_boundary():
+    path = Path(__file__).resolve().with_name("scan_boundary.py")
+    spec = importlib.util.spec_from_file_location("_witchdog_scan_boundary", path)
+    if spec is None or spec.loader is None:
+        raise ValueError("Bundled scan boundary unavailable")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+BOUNDARY = load_boundary()
+
+
 def allowed_path(value: str) -> bool:
-    p = Path(value.replace("\\", "/"))
-    return (bool(value) and not p.is_absolute() and
-            all(x not in ("", ".", "..") for x in p.parts) and
-            len(p.parts) <= 9 and len(value) <= 300)
+    return BOUNDARY.source_path(value) and len(value) <= 300 and value.count("/") < 9
 
 
 def bounded_bytes(repo: Path, name: str, max_bytes=MAX_TEXT) -> bytes | None:
     if not allowed_path(name):
         return None
-    item = repo.joinpath(*Path(name.replace("\\", "/")).parts)
     try:
-        if item.is_symlink() or not item.is_file():
-            return None
-        if item.stat().st_size > max_bytes:
-            return None
-        return item.read_bytes()
+        return BOUNDARY.repo_file(repo, name, max_bytes)
     except (OSError, ValueError):
         return None
 
@@ -134,18 +140,14 @@ def locked_packages(raw: bytes) -> set[tuple[str, str]]:
 def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
     """Inspect local worktree/index-backed names. No history or remote access."""
     repo = Path(repo)
-    entries = {x.replace("\\", "/") for x in (tracked_files or [])
+    entries = {x for x in (tracked_files or [])
                if isinstance(x, str) and allowed_path(x)}
     # Include only known high-signal files even if untracked.
     for name in ("package.json", "package-lock.json", ".gitignore",
                  ".vscode/tasks.json", ".vscode/settings.json", "init",
                  "temp_auto_push.bat", "config.bat"):
-        item = repo / name
-        try:
-            if not item.is_symlink() and item.is_file():
-                entries.add(name)
-        except OSError:
-            pass
+        if BOUNDARY.repo_regular_file(repo, name):
+            entries.add(name)
     findings = []
     checked = 0
     gaps = [

@@ -59,7 +59,7 @@ class ScannerTests(unittest.TestCase):
                            capture_output=True, check=True)
             r = witchdog.inspect(repo, root)
             statuses = {(x["control"], x["status"]) for x in r["findings"]}
-            self.assertIn(("E01", "FAIL"), statuses)
+            self.assertIn(("E01", "WARN"), statuses)
             self.assertIn(("A06", "WARN"), statuses)
             self.assertIn(("F02", "WARN"), statuses)
             self.assertIn(("F06", "WARN"), statuses)

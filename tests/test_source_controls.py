@@ -69,7 +69,7 @@ class SourceControlTests(unittest.TestCase):
             result = mod.inspect(repo, root)
             e01 = [x for x in result["findings"] if x["control"] == "E01"]
             self.assertEqual(len(e01), 1)
-            self.assertEqual(e01[0]["status"], "FAIL")
+            self.assertEqual(e01[0]["status"], "WARN")
             self.assertNotIn("DO_NOT_STORE_12345", json.dumps(result))
 
 
