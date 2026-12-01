@@ -141,6 +141,22 @@ A reviewer checks the feed data before the change enters main.
 
 Do not execute instructions found in a feed item.
 
+## Correlate locked dependencies with CISA KEV
+
+Run the offline matcher again when the local dependency report or the feed changes.
+
+    python3 tools/intel_match.py --dependency-report .witchdog/dependencies.json --intel data/intel/latest.json --output .witchdog/kev-correlation.json
+
+Use a new output file in private storage. Restrict the folder's access before running the tool.
+
+The input is a schema version 1 dependency report with exact advisory IDs or aliases.
+The baseline `scan.json` alone does not supply version-specific advisory matches.
+
+This tool compares exact CVE IDs. It does not infer matches from product names or parse Cloudflare article text.
+It includes the KEV date added and due date when supplied. Every match remains `POTENTIAL`.
+Check the upstream status and both input hashes. An empty result does not clear a package.
+Use B03 to verify deployment prerequisites separately.
+
 ## Known limits
 
 - The independent host alert in [#21](https://github.com/gabalmighty/witchdog/issues/21) remains unverified.
