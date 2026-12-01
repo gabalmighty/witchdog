@@ -59,6 +59,9 @@ python3 tools/witchdog.py scan --root .. --output .witchdog/runs
 
 On Windows, use `py -3` instead of `python3`.
 
+Add `--host-inventory` only if you have approval to inventory this local Windows or Linux host.
+See [local host inventory](docs/operations.md#opt-in-local-host-inventory) for coverage and limits.
+
 For offline lockfile comparison with a reviewed local snapshot, see [dependency matching](docs/dependency-matching.md).
 
 To use an agent, run this command from the Witch Dog folder.
