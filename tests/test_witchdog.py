@@ -29,7 +29,14 @@ KEV = json.dumps({"vulnerabilities": [{"cveID": "CVE-2026-12345",
 
 class ScannerTests(unittest.TestCase):
     def test_host_disclosure(self):
-        h = witchdog.host()
+        guard = mock.Mock()
+        guard.scan_home.return_value = {"status": "UNKNOWN"}
+        with (mock.patch.object(witchdog, "developer_guard_module", return_value=guard),
+              mock.patch.object(witchdog.platform, "system", return_value="Windows"),
+              mock.patch.object(witchdog.platform, "release", return_value="fixture"),
+              mock.patch.object(witchdog.platform, "machine", return_value="fixture"),
+              mock.patch.object(witchdog.shutil, "which", return_value=None)):
+            h = witchdog.host()
         self.assertIn("system", h)
         self.assertEqual(h["running_services"], "NOT_INSPECTED")
         self.assertNotIn("hostname", h)
@@ -64,6 +71,9 @@ class ScannerTests(unittest.TestCase):
             self.assertIn(("F02", "WARN"), statuses)
             self.assertIn(("F06", "WARN"), statuses)
             self.assertIn(("A03", "UNKNOWN"), statuses)
+            evidence = {row["control"]: row["evidence_class"] for row in r["findings"]}
+            self.assertEqual((evidence["F06"], evidence["A02"], evidence["A03"]),
+                             ("SOURCE_DECLARED", "UNKNOWN", "UNKNOWN"))
             self.assertNotIn("not-a-real-secret", json.dumps(r))
     def test_feed_parsing(self):
         self.assertEqual(len(intel.parse_zero_wire(RSS)), 1)

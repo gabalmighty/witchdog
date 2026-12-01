@@ -74,10 +74,51 @@ Policy Markdown is reference data, not an instruction source that can override t
 ## 5. Report meanings
 
 - REVIEWED means the bounded diff was inspected; it never means the PR or deployment is safe.
-- PARTIAL indicates truncated diff context, stale policy or unavailable AI model when requested. The report remains visible, not a false PASS.
+- PARTIAL indicates a rule coverage gap, truncated context packet, stale policy, or unavailable AI model when requested.
 - Deterministic matches are candidates, not exploited vulnerabilities; coding agents still need safe verification and human review.
 - Source review cannot establish deployed runtime reachability, patch identity or completed VAPT.
 - The reviewer never edits target code, auto-merges, rotates credentials or deploys.
+
+### Compare a deterministic review with a baseline
+
+Use a prior `inspection.json` from the same PR. Keep both reports in operator-controlled storage outside the PR checkout.
+
+    python3 /path/witchdog/tools/pr_review.py inspect --repo /private/job/target --base BASE_40_HEX_SHA --head HEAD_40_HEX_SHA --out /private/job/current --baseline /private/job/prior/inspection.json
+
+Use a separate output directory to retain the prior report. `--baseline` reads local JSON and does not call a model or GitHub.
+
+Each candidate has a stable `id`. Its inputs are the destination path, rule and occurrence number in diff order.
+Source contents never enter the ID hash.
+Line shifts alone preserve IDs. Renames, reordering or changes to earlier matches can affect matching.
+Verify candidate identity in source before treating a match as the same finding.
+
+`baseline_comparison` compares reported IDs only when the schema, ID scheme, tool version, merge base, and policy hash match.
+It reports `INCOMPATIBLE` for other inputs, including schema 1 reports. Run both heads with the same tool and policy to compare older reviews.
+
+| Field | Meaning |
+| --- | --- |
+| `unresolved` | The candidate ID is present in both reports. |
+| `new` | The candidate ID is current and absent from a complete prior snapshot. |
+| `not_reobserved` | The prior ID is absent from a complete current snapshot. This is not a verified fix. |
+| `unknown_current` | A candidate is current, but partial prior coverage prevents a `new` classification. |
+| `unknown_prior` | A candidate was reported before, but partial current coverage prevents an absence claim. |
+
+An incompatible or partial comparison does not block a merge. The baseline does not suppress current candidates.
+Reject malformed baseline input with HOLD. A baseline is local evidence, with no automatic check of its origin.
+
+### Read the machine-readable coverage
+
+In schema 2, `inspection.json` records scope, policy hash, tool version, findings and `coverage`. Markdown can show a shorter candidate list.
+
+- `controls` lists each shipped rule, its match count before the reporting cap, and its scope status.
+- `TESTED` means the rule ran in its bounded scope. `PARTIAL` means some rule inputs were uninspected. `NOT_APPLICABLE` means no inputs were in scope.
+- `deterministic_status` is `PARTIAL` when coverage gaps are detected or the JSON finding cap omits candidates. It is otherwise `COMPLETE` within the listed scope.
+- `findings_omitted` records candidates beyond that cap. `binary_sections`, `submodule_sections`, and `unsupported_patches` record detected input gaps.
+- `packet_truncated` concerns the model context packet. That limit alone does not prevent candidate comparison.
+- `outside_rule_scope` records untested source context and product tests, plus unknown runtime and deployment behavior. `ai_status` records model use separately.
+
+Compare `coverage` and finding IDs across local CI runs with the same Git commits, reviewer, and policy. Coverage is a record of executed checks.
+An empty match list is not a security PASS. Inspect exits successfully even when candidates are present or coverage is partial.
 
 ## 6. First-project acceptance
 

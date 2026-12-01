@@ -46,14 +46,15 @@ Restrict access to the report parent before you run the scanner.
 
 Use [the developer scan prompt](scan_prompt.md) for an approved laptop or workstation.
 The basic scan records operating system hints and checks for known home loader filenames.
-For a machine-only run, create an empty local directory named `approved-empty` next to Witch Dog.
+Run this command to check the machine without scanning repositories:
 
 ```bash
-python3 tools/witchdog.py scan --root ../approved-empty --output .witchdog/machine-01
+python3 tools/witchdog.py host --output .witchdog/machine-01
 ```
 
-Add `--host-inventory` for deeper local Windows or Linux checks if `scan --help` lists that option.
-No repositories were requested, so a no-Git-roots gap and exit code `2` are expected.
+Add `--host-inventory` only if you have approval to inventory this local Windows or Linux host.
+See [local host inventory](docs/operations.md#opt-in-local-host-inventory) for coverage and limits.
+Older versions without the `host` command can use `scan` with an approved empty folder as `--root`.
 Open `report.md` and `scan.json` in `.witchdog/machine-01` for the host results.
 If you suspect active compromise, stop and use a [trusted incident response machine](docs/developer-incident-response.md).
 
@@ -82,7 +83,7 @@ See [dependency matching](docs/dependency-matching.md) for snapshot requirements
 See [intelligence operations](docs/intelligence-operations.md#correlate-locked-dependencies-with-cisa-kev) to prioritize those results using the public feed.
 
 The baseline secret check looks at filenames, not secret values or history.
-If your reviewed checkout includes `tools/secret_scan.py`, follow [the offline secret scan instructions][secret-scan].
+Follow [the offline secret scan instructions](docs/secret-scanning.md) for an approved secret-content check.
 Use an isolated copy and a private output folder. Never send secret evidence to a model.
 
 ## GitHub pull request review
@@ -151,7 +152,6 @@ GATES: Stop if authorization or isolation is missing. Do not execute suspect cod
 OUTPUT: List the checks run, private report locations, findings, and unknowns. Do not mark untested controls PASS.
 ```
 
-[secret-scan]: https://github.com/gabalmighty/witchdog/blob/d4b2c33ace4027e0bdbdd544cab6a7b75185a9c2/docs/secret-scanning.md
 
 ## Security intelligence
 

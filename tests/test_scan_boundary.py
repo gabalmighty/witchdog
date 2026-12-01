@@ -5,6 +5,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -113,3 +114,17 @@ class BoundaryTests(unittest.TestCase):
         repos, gaps = scanner.discover(self.root, max_repos=1)
         self.assertEqual(repos, [self.repo])
         self.assertIn("Repository budget exhausted", gaps)
+
+    def test_host_command_does_not_discover_repositories(self):
+        output = self.root / "private"
+        args = ["witchdog.py", "host", "--output", str(output)]
+        with (mock.patch.object(scanner, "discover") as discover,
+              mock.patch.object(scanner, "dependency_audit") as dependencies,
+              mock.patch.object(scanner, "host", return_value={"system": "fixture", "release": "1"}),
+              mock.patch.object(sys, "argv", args)):
+            self.assertEqual(scanner.main(), 0)
+        discover.assert_not_called()
+        dependencies.assert_not_called()
+        report = json.loads((output / "scan.json").read_text("utf-8"))
+        self.assertEqual(report["scope"], "CURRENT_LOCAL_HOST")
+        self.assertFalse((output / "dependencies.json").exists())
