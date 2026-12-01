@@ -37,7 +37,7 @@ Do not infer the running application from a source manifest.
 10. Review token trust between connected services.
 11. Check secrets, install scripts, Git hooks, and CI rules.
     Use the optional E01 scanner only with approval for an isolated local copy.
-    Follow the [E01 limits and report rules](docs/operations.md#optional-offline-e01-scan).
+    Follow the [E01 limits and report rules](docs/secret-scanning.md).
 12. Rank findings by verified impact and exposure.
 13. Record missing evidence as UNKNOWN.
 14. Prepare a fix and regression plan.
