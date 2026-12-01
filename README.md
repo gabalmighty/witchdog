@@ -59,6 +59,8 @@ python3 tools/witchdog.py scan --root .. --output .witchdog/runs
 
 On Windows, use `py -3` instead of `python3`.
 
+For offline lockfile comparison with a reviewed local snapshot, see [dependency matching](docs/dependency-matching.md).
+
 To use an agent, run this command from the Witch Dog folder.
 
 ```bash
