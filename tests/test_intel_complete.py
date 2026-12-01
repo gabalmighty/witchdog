@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -102,6 +103,33 @@ class KeVCompletenessTests(unittest.TestCase):
             p = Path(folder) / "latest.json"
             p.write_text(json.dumps(doc), encoding="utf-8")
             self.assertEqual(validator.validate(p), 2)
+
+
+class ProposalTimestampTests(unittest.TestCase):
+    def test_identical_proposed_data_produces_identical_bytes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder) / "latest.json"
+            previous = Path(folder) / "previous.json"
+            existing = intel.build(RSS, feed(1))
+            existing["updated_utc"] = "2026-11-29T07:53:55+00:00"
+            previous.write_text(json.dumps(existing, ensure_ascii=False, sort_keys=True,
+                                           indent=2) + "\n", encoding="utf-8")
+            p.write_text("{}", encoding="utf-8")
+            with patch.object(intel, "fetch_zero_wire", return_value=RSS), \
+                    patch.object(intel, "fetch_kev", return_value=feed(1)):
+                self.assertEqual(intel.sync(p, previous), 0)
+                self.assertEqual(p.read_bytes(), previous.read_bytes())
+
+    def test_changed_data_or_invalid_timestamp_cannot_preserve_timestamp(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder) / "previous.json"
+            existing = intel.build(RSS, feed(1))
+            existing["updated_utc"] = "2026-11-29T07:53:55+00:00"
+            p.write_text(json.dumps(existing), encoding="utf-8")
+            self.assertIsNone(intel.prior_timestamp(p, intel.build(RSS, feed(2))))
+            existing["updated_utc"] = "2026-13-29T07:53:55+00:00"
+            p.write_text(json.dumps(existing), encoding="utf-8")
+            self.assertIsNone(intel.prior_timestamp(p, intel.build(RSS, feed(1))))
 
 
 if __name__ == "__main__":

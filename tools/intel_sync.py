@@ -147,7 +147,22 @@ def build(zero_wire, kev):
     return {"schema_version": 1, "sources": [ZERO_WIRE, CISA_KEV],
             "advisories": sorted(uniques.values(), key=lambda x: (x["source"], x["id"]))}
 
-def sync(output):
+def prior_timestamp(previous, result):
+    """Reuse a timestamp only when an untrusted proposal matches fresh feed data."""
+    try:
+        if previous is not None and previous.stat().st_size <= MAX_DOWNLOAD:
+            prior = json.loads(previous.read_text("utf-8"))
+            stamp = prior.pop("updated_utc", None) if isinstance(prior, dict) else None
+            if (prior == result and isinstance(stamp, str)
+                    and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00", stamp)):
+                dt.datetime.fromisoformat(stamp)
+                return stamp
+    except (OSError, ValueError, RecursionError):
+        pass
+    return None
+
+
+def sync(output, previous=None):
     z = fetch_zero_wire()
     k = fetch_kev()
     result = build(z, k)
@@ -163,7 +178,10 @@ def sync(output):
                 return 0
         except (OSError, ValueError):
             pass
-    result["updated_utc"] = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
+    result["updated_utc"] = (
+        prior_timestamp(previous, result)
+        or dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
+    )
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = output.with_suffix(".tmp")
     tmp.write_text(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
@@ -175,9 +193,10 @@ def sync(output):
 def main():
     p = argparse.ArgumentParser(description="Fetch allowlisted Zero Wire RSS + CISA KEV JSON")
     p.add_argument("--out", type=Path, default=Path("data/intel/latest.json"))
+    p.add_argument("--previous", type=Path, help="Prior proposal used only to preserve its timestamp")
     args = p.parse_args()
     try:
-        return sync(args.out)
+        return sync(args.out, args.previous)
     except (ValueError, urllib.error.URLError, ET.ParseError, TimeoutError, OSError) as exc:
         print("Witch Dog intelligence HOLD: " + type(exc).__name__ + "; preserving last good file", file=sys.stderr)
         return 2
