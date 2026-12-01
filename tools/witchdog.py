@@ -47,6 +47,14 @@ def developer_guard_module():
     return trusted_module("developer_guard")
 
 
+def dependency_audit(database):
+    try:
+        module = trusted_module("dependency_match")
+    except (OSError, ValueError, ImportError):
+        return None
+    return module.Audit(database)
+
+
 def host(include_inventory=False):
     system = platform.system()
     hints = []
@@ -112,11 +120,11 @@ def tracked(repo):
     if not shutil.which("git"):
         return None
     try:
-        res = subprocess.run(["git", "-C", str(repo), "ls-files", "-z"],
+        res = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(repo), "ls-files", "-z"],
                              cwd=repo, capture_output=True, timeout=12, check=False)
         if res.returncode or len(res.stdout) > 2_000_000:
             return None
-        return [b.decode("utf-8", errors="replace").replace("\\", "/")
+        return [b.decode("utf-8", errors="replace")
                 for b in res.stdout.split(b"\0") if b][:10000]
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -126,12 +134,20 @@ def finding(items, code, status, evidence, why, evidence_class="SOURCE_DECLARED"
         items.append({"control": code, "status": status, "evidence": safe(evidence),
                       "reason": safe(why, 300), "evidence_class": evidence_class})
 
-def inspect(repo, root):
-    files = tracked(repo)
+def inspect(repo, root, *, dependencies=None):
+    index_files = tracked(repo)
+    files = index_files or []
+    relative_repo = repo.relative_to(root)
     out = []
-    if files is None:
+    lock_status, matched = ("UNKNOWN", False) if dependencies is None else dependencies.inspect(
+        repo, safe(relative_repo.as_posix()), index_files,
+    )
+    control_status = "STALE" if lock_status == "STALE" else "WARN" if matched else "UNKNOWN"
+    for control in ("B02", "B08"):
+        finding(out, control, control_status, "dependencies.json",
+                f"Offline lockfile comparison: {lock_status}. Running-artifact checks not performed.")
+    if index_files is None:
         finding(out, "F01", "UNKNOWN", ".git", "Git index unavailable; source coverage incomplete")
-        files = []
     else:
         sensitive = [p for p in files if SECRET.search(p) and not EXAMPLE.search(p)]
         for p in sensitive[:15]:
@@ -218,9 +234,9 @@ def inspect(repo, root):
     finding(out, "A03", "UNKNOWN", "source vs deployed runtime",
             "No authenticated deployed-image/commit/digest evidence was collected", evidence_class="UNKNOWN")
     finding(out, "A02", "UNKNOWN", "listeners and network reachability",
-             "Source review does not establish local binds or deployed network reachability",
-             evidence_class="UNKNOWN")
-    return {"repo": safe(repo.relative_to(root)), "tracked_count": len(files),
+            "Source review does not establish local binds or deployed network reachability",
+            evidence_class="UNKNOWN")
+    return {"repo": safe(relative_repo), "tracked_count": len(files),
             "evidence_class": "SOURCE_DECLARED", "findings": out,
             "developer_guard": {
                 "status": guard["status"],
@@ -261,6 +277,9 @@ def report_md(doc):
                   ""])
     for gap in doc["coverage_gaps"]:
         lines.append("- Coverage gap: " + safe(gap))
+    if "dependency_report" in doc:
+        lines.append("- Offline lockfile comparison: **" + safe(doc["dependency_report"]) +
+                     "**. See `dependencies.json` for evidence and coverage.")
     for repo in doc["repos"]:
         lines.extend(["", "## " + repo["repo"], "",
                       "| Control | Status | Evidence class | Evidence | Explanation |",
@@ -275,7 +294,7 @@ def report_md(doc):
               "No secrets were intentionally read. No host configurations were changed.", ""]
     return "\n".join(lines)
 
-def scan(root, output, max_repos, include_inventory=False):
+def scan(root, output, max_repos, *, include_inventory=False, database=None):
     root = root.expanduser().resolve(strict=True)
     repos, gaps = discover(root, max_repos=max_repos)
     data = {"schema_version": 1, "version": VERSION,
@@ -286,12 +305,21 @@ def scan(root, output, max_repos, include_inventory=False):
             "coverage_gaps": gaps, "action": "READ_ONLY"}
     if not repos:
         data["coverage_gaps"].append("No git roots found in authorized scan scope")
+    dependencies = dependency_audit(database)
     for path in repos:
         if path.resolve() != Path(__file__).resolve().parents[1]:
-            data["repos"].append(inspect(path, root))
+            data["repos"].append(inspect(path, root, dependencies=dependencies))
+    dependency_report = dependencies.report(gaps) if dependencies is not None else {
+        "schema_version": 1, "matcher_version": None, "status": "UNKNOWN",
+        "database": {"status": "UNKNOWN", "reason": "Offline lockfile matcher unavailable"},
+        "repos": [], "findings": [], "coverage_gaps": list(gaps), "runtime": "NOT_INSPECTED",
+    }
+    dependency_report["timestamp_utc"] = data["timestamp_utc"]
+    data["dependency_report"] = dependency_report["status"]
     output = output.expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
     (output / "scan.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    (output / "dependencies.json").write_text(json.dumps(dependency_report, indent=2) + "\n", encoding="utf-8")
     (output / "report.md").write_text(report_md(data), encoding="utf-8")
     print("Witch Dog scan: %d repositories, %d coverage gaps; %s" %
           (len(data["repos"]), len(gaps), output))
@@ -307,6 +335,7 @@ def main():
     s.add_argument("--max-repos", type=int, default=25)
     s.add_argument("--host-inventory", action="store_true",
                    help="Opt in to read-only inventory of this approved local host")
+    s.add_argument("--dependency-db", type=Path, help="Reviewed local exact-version advisory snapshot")
     v = sub.add_parser("preflight", help="No VM is created")
     v.add_argument("--backend", choices=("hyperv", "libvirt"), required=True)
     args = p.parse_args()
@@ -318,7 +347,8 @@ def main():
     if not 1 <= args.max_repos <= 250:
         p.error("--max-repos must be between 1 and 250")
     try:
-        return scan(args.root, args.output, args.max_repos, args.host_inventory)
+        return scan(args.root, args.output, args.max_repos, include_inventory=args.host_inventory,
+                    database=args.dependency_db)
     except (OSError, ValueError) as exc:
         print("Witch Dog HOLD: " + safe(exc), file=sys.stderr)
         return 2

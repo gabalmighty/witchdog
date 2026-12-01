@@ -342,7 +342,8 @@ class ScannerIntegrationTests(unittest.TestCase):
             for flag, value in (([], False), (["--host-inventory"], True)):
                 with mock.patch.object(sys, "argv", command + flag):
                     self.assertEqual(scanner.main(), 0)
-                scan.assert_called_with(Path("fixtures"), Path("results"), 25, value)
+                scan.assert_called_with(Path("fixtures"), Path("results"), 25,
+                                        include_inventory=value, database=None)
             with (mock.patch.object(sys, "argv", command + ["--host-inv"]), redirect_stderr(io.StringIO()),
                   self.assertRaises(SystemExit) as error):
                 scanner.main()
@@ -367,6 +368,7 @@ class ScannerIntegrationTests(unittest.TestCase):
               mock.patch.object(scanner.os, "getenv", return_value=""),
               mock.patch.object(scanner.shutil, "which", return_value=None),
               mock.patch.object(scanner, "developer_guard_module", return_value=guard),
+              mock.patch.object(scanner, "dependency_audit", return_value=None),
               mock.patch.object(scanner, "trusted_module", return_value=backend) as load_backend,
               mock.patch.object(scanner, "inspect", return_value=source),
               redirect_stdout(io.StringIO())):
