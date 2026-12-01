@@ -10,6 +10,10 @@ A nonzero -autocheck returns HELD_PRECHECK_NONZERO. Do not bypass this gate. Aft
 
 You can import a direct ZAP run for private review. Mark its evidence EXTERNAL_UNVERIFIED. Do not mark it EXECUTED by editing a manifest. The receipt binds scope, plan, report hashes and exit codes. It does not prove runner identity or network isolation.
 
+The assessment rechecks any claimed Witch Dog runner summary against private raw evidence and its receipt.
+Keep those files together in restricted storage. The assessment holds if evidence is missing or does not match.
+An offline receipt regression test does not qualify an installed ZAP release or lab.
+
 The passive pilot checked one root endpoint with two tools: multiple header observations are not independent demonstrations of exploitability or extensive test coverage. Detailed lessons are in [generalized security audit handoff](security-lessons-20261120.md).
 
 ## Why the old report said NOT_A_VAPT
