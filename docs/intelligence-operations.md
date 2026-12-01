@@ -127,6 +127,14 @@ A manual run cannot replace a scheduled-run test.
 
 Verify the alert route by sending a test failure from the independent monitor.
 
+Use the same job and notification route for this test:
+
+    python3 tools/intel_health.py --test-alert
+
+This offline test exits with code 2 and prints `OPERATOR_ALERT_TEST`. It does not send an alert itself.
+Record the monitor run ID, time and operator acknowledgment privately.
+Remove `--test-alert` after the drill and confirm normal polling resumes.
+
 Close the monitoring gate in [#21](https://github.com/gabalmighty/witchdog/issues/21) only after an operator receives the alert.
 
 ## Trust and review
