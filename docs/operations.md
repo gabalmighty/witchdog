@@ -18,6 +18,8 @@ The baseline scanner does not change source files or scan remote hosts.
 
 Dockerfile F06 checks each declared base image. A pinned digest is only source evidence.
 
+See [source configuration checks](source-controls.md) for rule coverage, limits, and optional Python static analysis.
+
 An E01 filename check is not a content or history secret scan. It must remain UNKNOWN until a trusted scanner verifies those surfaces.
 
 ## Opt-in local host inventory
