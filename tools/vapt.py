@@ -468,10 +468,10 @@ def execute(scope_file: Path, out: Path, approval_ref: str,
     write_private(out, "manifest.json", json.dumps(manifest, indent=2) + "\n")
     return rc
 
-def normalize_zap(scope_file: Path, out: Path) -> dict:
+def normalize_zap(scope_file: Path, out: Path, *, persist: bool = True) -> dict:
     scope, _, digest = load_scope(scope_file)
     report_path = out / "zap-raw-private.json"
-    if not report_path.is_file() or report_path.stat().st_size > MAX_ZAP_REPORT:
+    if report_path.is_symlink() or not report_path.is_file() or report_path.stat().st_size > MAX_ZAP_REPORT:
         raise ValueError("Private ZAP report is missing or over size cap")
     raw = json.loads(report_path.read_text("utf-8"))
     if not isinstance(raw, dict) or not isinstance(raw.get("site"), list):
@@ -538,7 +538,8 @@ def normalize_zap(scope_file: Path, out: Path) -> dict:
             "External -autorun without a valid Witch Dog runner receipt is NOT an attested execution.",
             "Out-of-scope and untested authorization/business logic remain UNKNOWN.",
         ]}
-    write_private(out, "zap-sanitized.json", json.dumps(result, indent=2, ensure_ascii=True) + "\n")
+    if persist:
+        write_private(out, "zap-sanitized.json", json.dumps(result, indent=2, ensure_ascii=True) + "\n")
     return result
 
 def draft_scope(target: str, output_path: Path) -> dict:

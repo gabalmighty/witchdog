@@ -114,6 +114,34 @@ class ReportTests(unittest.TestCase):
             result = reporter.produce(scope_file, out)
             self.assertEqual(result['stages']['zap'], 'EXECUTED_WITH_WARNINGS')
             self.assertEqual(result['assurance'], 'SCOPED_VAPT_PARTIAL')
+            summary = out / 'zap-sanitized.json'
+            tampered = {**normalized, 'alerts': [{'name': 'INJECTED_UNVERIFIED_ALERT'}]}
+            summary.write_text(json.dumps(tampered), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'no longer matches'):
+                reporter.produce(scope_file, out)
+            self.assertEqual(json.loads(summary.read_text('utf-8')), tampered)
+            summary.write_text(json.dumps(normalized), encoding='utf-8')
+            (out / 'runner-receipt.json').unlink()
+            with self.assertRaisesRegex(ValueError, 'no longer matches'):
+                reporter.produce(scope_file, out)
+
+    def test_runner_summary_flags_alone_never_mark_executed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            scope_file = folder / 'scope.json'
+            scope_file.write_text(json.dumps(sample_scope()))
+            out = folder / 'out'
+            manifest = vapt.create_plan(scope_file, out)
+            manifest['execution_state'] = 'COMPLETE'
+            vapt.write_private(out, 'manifest.json', json.dumps(manifest))
+            vapt.write_private(out, 'zap-sanitized.json', json.dumps({
+                'source_digest': manifest['scope_sha256'], 'alerts': [],
+                'execution_attribution': 'RUNNER_RECORDED',
+                'integrity_status': 'WITCHDOG_RUNNER_RECEIPT_MATCHED',
+            }))
+            with self.assertRaises(ValueError):
+                reporter.produce(scope_file, out)
+            self.assertFalse((out / 'vapt-assessment.json').exists())
     def test_wrong_baseline_origin_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "scope.json"

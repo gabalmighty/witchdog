@@ -9,7 +9,7 @@ import json
 import sys
 from pathlib import Path
 
-from vapt import load_scope, private_output, write_private, safe
+from vapt import load_scope, normalize_zap, private_output, write_private, safe
 
 MAX_REPORT = 2_000_000
 HIGH_IMPACT = [
@@ -56,8 +56,14 @@ def produce(scope_file: Path, output: Path) -> dict:
         raise ValueError("Baseline origin is from a different engagement")
     zap_attribution = (zap.get("execution_attribution", "EXTERNAL_UNVERIFIED")
                        if zap else "NOT_ATTESTED")
-    runner_parity = (zap_attribution == "RUNNER_RECORDED" and
-                     zap.get("integrity_status") == "WITCHDOG_RUNNER_RECEIPT_MATCHED")
+    runner_parity = False
+    if zap_attribution == "RUNNER_RECORDED":
+        # A stale or edited normalized file is not a runner receipt. Re-derive
+        # from private input without overwriting the input or normalizing output.
+        derived = normalize_zap(scope_file, out, persist=False)
+        if derived["execution_attribution"] != "RUNNER_RECORDED" or derived != zap:
+            raise ValueError("ZAP summary no longer matches private runner evidence")
+        runner_parity = True
     state = manifest.get("execution_state", "NOT_RUN") if manifest else "NOT_RUN"
     if runner_parity and state == "COMPLETE":
         zap_stage = "EXECUTED"
