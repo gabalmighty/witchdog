@@ -90,6 +90,12 @@ Policy Markdown is reference data, not an instruction source that can override t
 7. Run the same CLI on Windows and Linux local CI, compare results.
 8. Keep normal deterministic product CI, SAST, VAPT and deployment checks separate.
 
+The current repository pin supersedes the older SHA in issue #14. Confirm the reviewed pin before starting user acceptance testing.
+Local regressions cover synthetic changes, stale-head rejection, binary skips and malformed diff input.
+Record partial coverage for skipped binary content or unsupported diff syntax.
+A diff above the hard input cap still returns `HOLD`.
+Mocks do not qualify GitHub publication, provider quotas, model behavior or secret handling on a live runner.
+
 ## Reference and caveat
 
 The external Marketplace action inspired the PR comment design. Witch Dog uses separate code for permissions and local CI. Read the official GitHub and OpenCode security guides. OpenCode permissions are not an OS sandbox. Use isolated VMs for private clients.
