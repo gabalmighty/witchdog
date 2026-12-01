@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "database_version": "synthetic-test-1",
+  "published": "2026-11-20",
+  "advisories": [
+    {
+      "advisory_id": "WDG-TEST-NPM",
+      "aliases": ["CVE-2099-9999999"],
+      "ecosystem": "npm",
+      "package": "witchdog-test-npm",
+      "affected_versions": ["1.2.3"],
+      "fixed_version": "1.2.4"
+    },
+    {
+      "advisory_id": "WDG-TEST-HOISTED",
+      "ecosystem": "npm",
+      "package": "witchdog-test-hoisted",
+      "affected_versions": ["1.0.0"]
+    },
+    {
+      "advisory_id": "WDG-TEST-PYPI",
+      "ecosystem": "PyPI",
+      "package": "Witchdog_Test.Python",
+      "affected_versions": ["2.1.0"],
+      "fixed_version": "2.1.1"
+    },
+    {
+      "advisory_id": "WDG-TEST-GO",
+      "ecosystem": "Go",
+      "package": "example.invalid/witchdog-test-go",
+      "affected_versions": ["v3.0.1+incompatible"],
+      "fixed_version": "v3.0.2+incompatible"
+    }
+  ]
+}
