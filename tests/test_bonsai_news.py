@@ -33,21 +33,41 @@ class BonsaiNewsTests(unittest.TestCase):
         self.assertEqual(packet["model"]["choices"], ["n1", "n2"])
         self.assertEqual(packet["items"]["n1"]["url"], "https://radar.cloudflare.com/zero-wire/newest")
         self.assertNotIn("https://", json.dumps(packet["model"]))
-        self.assertNotIn("Untrusted feed text", json.dumps(packet))
+        self.assertNotIn("Untrusted feed text", json.dumps(packet["model"]))
         self.assertNotIn("CVE-2026-9001", json.dumps(packet))
 
     def test_escapes_headlines_and_promotes_only_known_keys(self):
-        rows = [article("old", "2026-11-10", "Older headline"),
+        rows = [article("old", "2026-11-10", "nginx on public ingress"),
                 article("new", "2026-11-30", "Headline <b>&")]
         packet = news.reading_list(snapshot(kev("CVE-2026-9001"), *rows), NOW)
         selected = news.render(packet, "n2", "42")
-        self.assertIn('★ <a href="https://radar.cloudflare.com/zero-wire/old">', selected)
+        self.assertIn("<b>1. nginx on public ingress</b>", selected)
+        self.assertIn('href="https://radar.cloudflare.com/zero-wire/old"', selected)
+        self.assertIn("<b>Why it matters:</b>", selected)
+        self.assertIn("<b>Client check:</b> Ask for the running version or image digest", selected)
         self.assertIn("Headline &lt;b&gt;&amp;", selected)
         fallback = news.render(packet, "<b>fake</b>", "42")
-        self.assertIn("Latest reads by date", fallback)
+        self.assertIn("<b>1. Headline &lt;b&gt;&amp;</b>", fallback)
         self.assertNotIn("fake", fallback)
-        self.assertNotIn("Bonsai 2 27B pick", fallback)
+        self.assertNotIn("Bonsai", selected + fallback)
+        self.assertIn("not client findings", selected)
         self.assertIn("/actions/runs/42", fallback)
+
+    def test_source_excerpt_is_attributed_escaped_and_not_passed_to_model(self):
+        row = article("php", "2026-12-01", "phpAfterShell")
+        row["summary"] = "Prioritize patching. The source reports updates for <PHP> & its supported release branches."
+        packet = news.reading_list(snapshot(kev("CVE-2026-9001"), row), NOW)
+        rendered = news.render(packet, "n1", "42")
+        self.assertIn("<b>What was reported:</b> The source reports updates for &lt;PHP&gt; &amp;", rendered)
+        self.assertIn("web pool and container", rendered)
+        self.assertNotIn("release branches", json.dumps(packet["model"]))
+        self.assertNotIn("Prioritize patching", rendered)
+
+    def test_omits_incomplete_summary_and_version_at_storage_limit(self):
+        self.assertEqual(news.source_context("Cloudflare reported an update but the normalized feed was cut"), "")
+        truncated = "Prioritize patching. " + ("x" * 195) + " 8.6."
+        self.assertEqual(len(truncated), 221)
+        self.assertEqual(news.source_context(truncated[:219] + "."), "")
 
     def test_bounds_the_candidate_set_and_deduplicates_article_links(self):
         rows = [article(str(i), "2026-12-01") for i in range(12)]
@@ -55,7 +75,16 @@ class BonsaiNewsTests(unittest.TestCase):
         packet = news.reading_list(snapshot(kev("CVE-2026-9001"), *rows, alias), NOW)
         self.assertEqual(len(packet["items"]), 6)
         self.assertEqual(len({row["url"] for row in packet["items"].values()}), 6)
-        self.assertEqual(news.render(packet, "", "42").count("•"), 3)
+        self.assertEqual(news.render(packet, "", "42").count("<b>Client check:</b>"), 3)
+
+    def test_worst_case_escaping_keeps_message_within_limit(self):
+        rows = [article(str(i), "2026-12-01", title="&" * 145) for i in range(6)]
+        for row in rows:
+            row["summary"] = "&" * 180 + "."
+        packet = news.reading_list(snapshot(kev("CVE-2026-9001"), *rows), NOW)
+        rendered = news.render(packet, "n2", "42")
+        self.assertLessEqual(len(rendered.encode("utf-16-le")) // 2, 3800)
+        self.assertIn("Other candidates omitted", rendered)
 
     def test_expired_snapshot_does_not_receive_a_model_pick(self):
         packet = news.reading_list(snapshot(kev("CVE-2026-9001"), article("stale", "2026-10-01")), NOW)

@@ -158,7 +158,11 @@ It does not fetch articles, scan repositories, or check your machines for exposu
 Articles older than 30 days are excluded. Each link shows the original publication date.
 
 Ollama runs Bonsai 2 27B locally and selects one headline from up to six.
-The brief shows that pick and up to two other recent reads.
+The brief puts that topic first and includes up to two other recent items.
+Each item gives a client review question or an evidence request.
+It shows a source excerpt when the snapshot contains a complete, usable sentence.
+Consulting notes are review suggestions, not evidence that any client is affected.
+The model sees headlines and dates only. It does not write the consulting notes.
 The workflow reports model-step time, including model load.
 An unavailable model leaves a date-ordered preview and does not send a message.
 
