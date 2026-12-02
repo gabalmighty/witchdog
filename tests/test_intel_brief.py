@@ -161,3 +161,34 @@ class IntelBriefTests(unittest.TestCase):
         payload = json.loads(emit.call_args.args[0])
         self.assertIn("CVE-2026-9002", payload["sections"][0])
         self.assertEqual(set(payload["model"]["choices"]), {"kev"})
+
+    def test_kev_alert_ignores_news_cosmetic_changes_and_removals_alone(self):
+        row = kev("CVE-2026-9001")
+        before = snapshot(row, kev("CVE-2026-9002"), wire("a"))
+        after = snapshot({**row, "title": "Edited title"}, wire("b"))
+        packet = brief.brief(END - dt.timedelta(days=1), END,
+                             *brief.compare(before, after, material_kev=True), kev_only=True)
+        self.assertEqual(packet["model"]["choices"], {})
+        self.assertNotIn("cloudflare-zero-wire", packet["model"]["changes"])
+        self.assertIn("No new or materially updated", packet["header"])
+
+    def test_published_push_uses_exact_ancestors_and_alerts_on_material_edits(self):
+        before, after = "1" * 40, "2" * 40
+        row = kev("CVE-2026-9001")
+        snapshots = [snapshot(row, wire("a")), snapshot({**row, "required_action": "Revised action"}, wire("a"))]
+        encoded = [json.dumps(item).encode() for item in snapshots]
+        with mock.patch.object(brief, "git", side_effect=[after.encode(), b""]) as git, \
+                mock.patch.object(brief, "snapshot_for_commit", side_effect=encoded) as load, \
+                mock.patch("builtins.print") as emit:
+            self.assertEqual(brief.main(["--published", before, after]), 0)
+        git.assert_called_with("merge-base", "--is-ancestor", before, after)
+        self.assertEqual([call.args[0] for call in load.call_args_list], [before, after])
+        payload = json.loads(emit.call_args.args[0])
+        self.assertEqual(set(payload["model"]["choices"]), {"catalog"})
+        self.assertIn("/commit/" + after, payload["header"])
+
+    def test_push_requires_the_checked_out_after_commit(self):
+        with mock.patch.object(brief, "git", return_value=b"3" * 40), \
+                mock.patch.object(brief, "snapshot_for_commit") as load, mock.patch("builtins.print"):
+            self.assertEqual(brief.main(["--published", "1" * 40, "2" * 40]), 2)
+        load.assert_not_called()

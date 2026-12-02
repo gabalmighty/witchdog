@@ -117,9 +117,9 @@ Share [the scan prompt](../scan_prompt.md) with developers.
 
 ## Intelligence schedule
 
-The GitHub workflow uses two UTC cron events each day.
+The feed workflow has three planned runs each day.
 
-The planned times are 08:31 and 20:31 in Asia/Manila.
+The planned times are 08:31, 12:31, and 20:31 in Asia/Manila.
 
 The workflow also accepts a manual trigger.
 

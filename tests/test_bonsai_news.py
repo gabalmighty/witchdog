@@ -91,6 +91,27 @@ class BonsaiNewsTests(unittest.TestCase):
         self.assertEqual(packet["model"]["choices"], [])
         self.assertIn("No eligible articles", news.render(packet, "", "42"))
 
+    def test_evening_uses_fixed_manila_cutoffs(self):
+        end = dt.datetime(2026, 12, 2, 10, tzinfo=dt.timezone.utc)
+        day = dt.timedelta(days=1)
+        self.assertEqual(news.evening_window(NOW), (end - day, end))
+        self.assertEqual(news.evening_window(end - dt.timedelta(seconds=1)), (end - 2 * day, end - day))
+
+    def test_scheduled_digest_suppresses_repeats_but_includes_editorial_changes(self):
+        row = kev("CVE-2026-9001")
+        start, end = news.evening_window(NOW)
+        unchanged = article("same", "2026-11-20")
+        updated = article("updated", "2026-11-21")
+        prior = snapshot(row, unchanged, updated)
+        current = snapshot(row, {**unchanged, "published": "2026-12-01", "url": unchanged["url"] + "?tracking=1"},
+                           {**updated, "summary": "The provider reported an update."}, article("new", "2026-12-01"))
+        packet = news.reading_list(current, end, prior=prior, start=start)
+        self.assertEqual([item["url"].rsplit("/", 1)[1] for item in packet["items"].values()], ["new", "updated"])
+        self.assertIn("18:00 (Manila)", packet["window"])
+        repeat = news.reading_list(current, end, prior=current, start=start)
+        self.assertEqual(repeat["items"], {})
+        self.assertIn("No new or updated", news.render(repeat, "", "42"))
+
 
 if __name__ == "__main__":
     unittest.main()

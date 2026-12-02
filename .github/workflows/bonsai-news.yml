@@ -1,10 +1,12 @@
-name: Witch Dog Bonsai cybersecurity reading list
+name: Witch Dog | Consulting Brief
 
 on:
+  schedule:
+    - cron: "0 10 * * *" # 18:00 in Asia/Manila. Keep in sync with tools/bonsai_news.py.
   workflow_dispatch:
     inputs:
       send_brief:
-        description: Send the accepted Bonsai reading list to Telegram (unchecked previews in Actions).
+        description: Send a brief from recent published articles (unchecked previews in Actions).
         type: boolean
         default: false
 
@@ -29,11 +31,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
       - name: Select recent published headlines
         id: news
         shell: bash
         run: |
-          packet=$(python3 tools/bonsai_news.py collect)
+          args=(collect)
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then args+=(--scheduled); fi
+          packet=$(python3 tools/bonsai_news.py "${args[@]}")
           printf 'packet=%s\n' "$packet" >>"$GITHUB_OUTPUT"
           model_packet=$(jq -c '.model' <<<"$packet")
           has_items=$(jq -r '(.items | length) > 0' <<<"$packet")
@@ -85,7 +91,10 @@ jobs:
           CHOICE: ${{ needs.bonsai.outputs.choice }}
         run: python3 tools/bonsai_news.py render
       - name: Send one Telegram message
-        if: inputs.send_brief && github.run_attempt == 1 && needs.bonsai.result == 'success' && needs.bonsai.outputs.choice != ''
+        if: >-
+          github.run_attempt == 1 &&
+          ((github.event_name == 'schedule' && needs.collect.outputs.has_items == 'true') ||
+          (github.event_name == 'workflow_dispatch' && inputs.send_brief && needs.collect.outputs.has_items == 'true'))
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -102,8 +111,8 @@ jobs:
           chat = os.environ["TELEGRAM_CHAT_ID"]
           if not re.fullmatch(r"[0-9]{1,20}:[A-Za-z0-9_-]{20,100}", token):
               raise SystemExit("Check the TELEGRAM_BOT_TOKEN repository secret.")
-          if not re.fullmatch(r"-?[0-9]{1,20}", chat):
-              raise SystemExit("Check the TELEGRAM_CHAT_ID repository secret.")
+          if not re.fullmatch(r"-[1-9][0-9]{0,19}", chat):
+              raise SystemExit("Set TELEGRAM_CHAT_ID to the negative ID of the intended Telegram group.")
 
           text = Path(os.environ["RUNNER_TEMP"], "witchdog-bonsai-news.html").read_text(encoding="utf-8")
           if not 1 <= len(text.encode("utf-16-le")) // 2 <= 3800:
@@ -121,8 +130,10 @@ jobs:
               if response.status == 200:
                   reply = json.loads(response.read(65536))
                   message = reply.get("result", {})
+                  destination = message.get("chat", {})
                   confirmed = (reply.get("ok") is True and type(message.get("message_id")) is int
-                               and str(message.get("chat", {}).get("id")) == chat)
+                               and str(destination.get("id")) == chat
+                               and destination.get("type") in {"group", "supergroup"})
           except (OSError, ValueError, AttributeError, http.client.HTTPException):
               pass
           finally:

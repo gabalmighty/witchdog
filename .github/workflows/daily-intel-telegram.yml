@@ -1,20 +1,17 @@
-name: Witch Dog daily Telegram brief
+name: Witch Dog | Threat Intel Alerts
 
 on:
-  schedule:
-    - cron: "17 1 * * *" # 09:17 in Asia/Manila. Keep in sync with tools/intel_brief.py.
+  push:
+    branches: [main]
+    paths: [data/intel/latest.json]
   workflow_dispatch:
     inputs:
       send_brief:
-        description: Send the latest real-data brief to Telegram (unchecked previews it in Actions).
+        description: Send the latest 24-hour KEV brief to Telegram (unchecked previews in Actions).
         type: boolean
         default: false
 
 permissions: {}
-
-concurrency:
-  group: witchdog-daily-telegram
-  cancel-in-progress: false
 
 jobs:
   facts:
@@ -28,7 +25,7 @@ jobs:
       model_packet: ${{ steps.compare.outputs.model_packet }}
       has_changes: ${{ steps.compare.outputs.has_changes }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -38,9 +35,10 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
-          args=()
-          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then args+=(--latest); fi
+          args=(--latest --kev-only)
+          if [[ "$EVENT_NAME" == push ]]; then args=(--published "$PUSH_BEFORE" "$GITHUB_SHA"); fi
           packet=$(python3 tools/intel_brief.py "${args[@]}")
           printf 'packet=%s\n' "$packet" >>"$GITHUB_OUTPUT"
           model_packet=$(jq -c '.model' <<<"$packet")
@@ -58,7 +56,7 @@ jobs:
     outputs:
       choice: ${{ steps.ollama.outputs.choice }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: tools/intel_brief_model.sh
@@ -114,7 +112,7 @@ jobs:
               print("<p>" + message.replace("\n", "<br>") + "</p>", file=summary)
               status = "Qwen3 8B selected the lead." if lead else (
                   "Model unavailable or output rejected. Used verified facts only."
-                  if os.environ["MODEL_RAN"] == "true" else "No changes. Model skipped."
+                  if os.environ["MODEL_RAN"] == "true" else "No alert-worthy changes. Model skipped."
               )
               print(f"\n{status}", file=summary)
           PY
@@ -123,7 +121,7 @@ jobs:
       - name: Send one Telegram message
         if: >-
           github.run_attempt == 1 &&
-          ((github.event_name == 'schedule' && needs.facts.outputs.has_changes == 'true') ||
+          ((github.event_name == 'push' && needs.facts.outputs.has_changes == 'true') ||
           (github.event_name == 'workflow_dispatch' && inputs.send_brief))
         shell: bash
         env:
@@ -142,8 +140,8 @@ jobs:
           chat_id = os.environ["TELEGRAM_CHAT_ID"]
           if not re.fullmatch(r"[0-9]{1,20}:[A-Za-z0-9_-]{20,100}", token):
               raise SystemExit("Telegram token is missing or invalid. Check the Actions secret.")
-          if not re.fullmatch(r"-?[0-9]{1,20}", chat_id):
-              raise SystemExit("Telegram chat ID is missing or invalid. Check the Actions secret.")
+          if not re.fullmatch(r"-[1-9][0-9]{0,19}", chat_id):
+              raise SystemExit("Set TELEGRAM_CHAT_ID to the negative ID of the intended Telegram group.")
           text = pathlib.Path(os.environ["RUNNER_TEMP"], "witchdog-telegram-message.txt").read_text(encoding="utf-8")
           if not 1 <= len(text.encode("utf-16-le")) // 2 <= 3800:
               raise SystemExit("Telegram message is outside the allowed size.")
@@ -166,8 +164,9 @@ jobs:
               with opener.open(request, timeout=15) as response:
                   reply = json.loads(response.read(65536))
                   result = reply.get("result", {})
+                  chat = result.get("chat", {})
                   confirmed = (reply.get("ok") is True and type(result.get("message_id")) is int
-                               and str(result.get("chat", {}).get("id")) == chat_id)
+                               and str(chat.get("id")) == chat_id and chat.get("type") in {"group", "supergroup"})
           except (ValueError, OSError, AttributeError, http.client.HTTPException):
               confirmed = False
           if not confirmed:
