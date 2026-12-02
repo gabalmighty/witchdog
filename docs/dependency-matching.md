@@ -4,6 +4,9 @@ Witch Dog compares resolved versions from supported lockfiles with a reviewed lo
 This check covers the source portion of controls B02 and B08.
 Each match is `SOURCE_DECLARED`. The running artifact, backports, and vulnerability prerequisites remain unverified.
 
+For reviewed GitHub npm ranges, use the separate [npm advisory matcher](npm-advisories.md).
+The instructions below apply to the original exact-version snapshot format.
+
 ## Run the matcher
 
 Supply a reviewed local snapshot with `--dependency-db`.
@@ -71,7 +74,7 @@ Supply a separate snapshot with reviewed package data in this format:
 Use ecosystem `npm`, `PyPI`, or `Go`. Give each record at least one explicit affected version.
 The optional `aliases` list contains only Common Vulnerabilities and Exposures (CVE) IDs.
 The optional `fixed_version` records the snapshot's listed fix. It does not define a range.
-The test data are synthetic. Witch Dog does not ship a production package advisory snapshot.
+The exact-version fixtures are synthetic. The npm workflow publishes a separate range-based artifact.
 
 The report records the matcher version, database version, publication date, age in UTC days, and snapshot SHA-256.
 Dates in the future and malformed snapshots yield `UNKNOWN`. A database more than 30 days old is `STALE`.

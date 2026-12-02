@@ -166,6 +166,9 @@ A [scheduled run](https://github.com/gabalmighty/witchdog/actions/runs/465654021
 
 [View the workflow](.github/workflows/intelligence.yml) and [check its status](docs/intelligence-operations.md).
 
+For reviewed npm advisories, use the [public watchlist or exact CVE lookup](docs/npm-advisories.md).
+Compare approved client lockfiles offline. Do not send client dependency data to GitHub Actions or Telegram.
+
 Use an independent CI machine to detect a missed scheduled run.
 
 ```bash
