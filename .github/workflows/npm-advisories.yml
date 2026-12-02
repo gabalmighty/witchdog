@@ -1,0 +1,42 @@
+name: Witch Dog | Reviewed npm Advisories
+
+on:
+  schedule:
+    - cron: "41 0,4,12 * * *" # 08:41, 12:41 and 20:41 in Asia/Manila.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: witchdog-reviewed-npm
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.repository == 'gabalmighty/witchdog' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect reviewed advisories for the public watchlist
+        shell: bash
+        run: |
+          snapshot="$RUNNER_TEMP/npm-advisories.json"
+          python3 tools/npm_advisories.py collect \
+            --watchlist data/intel/npm-watchlist.json --output "$snapshot"
+          {
+            echo '### Reviewed npm advisory snapshot'
+            echo 'Public watchlist only. No client dependencies or Telegram delivery.'
+            jq -r '"\nCollected: \(.collected_at)\n\nPackages: \(.packages | join(", "))\n\nRanges: \(.advisories | length)"' "$snapshot"
+            jq -r '[.advisories[] | select(.withdrawn == null)] | unique_by(.ghsa) | sort_by(.updated) | reverse | .[:10][] | "- [\(.ghsa)](https://github.com/advisories/\(.ghsa)) · \(.cve // "no CVE alias") · \(.severity)"' "$snapshot"
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Publish a public review artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: reviewed-npm-advisories
+          path: ${{ runner.temp }}/npm-advisories.json
+          if-no-files-found: error
+          retention-days: 14
