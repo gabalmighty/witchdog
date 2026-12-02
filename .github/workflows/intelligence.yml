@@ -1,10 +1,10 @@
-name: Witch Dog public threat intelligence
+name: Witch Dog | Feed Collection & Review PR
 
 on:
   schedule:
-    # UTC. Target: 08:31 and 20:31 in Asia/Manila.
+    # UTC. Target: 08:31, 12:31 and 20:31 in Asia/Manila.
     # GitHub can delay or skip scheduled events.
-    - cron: "31 0,12 * * *"
+    - cron: "31 0,4,12 * * *"
   workflow_dispatch:
   push:
     branches: [main]

@@ -1,4 +1,4 @@
-name: Witch Dog quality
+name: Witch Dog | Repository Quality Checks
 
 on:
   push:

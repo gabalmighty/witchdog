@@ -85,6 +85,7 @@ This verified the live feed and bot PR path at the time.
 | UTC | Asia/Manila |
 |---|---|
 | 00:31 | 08:31 |
+| 04:31 | 12:31 |
 | 12:31 | 20:31 |
 
 GitHub can delay or drop a scheduled event.
@@ -119,18 +120,18 @@ To run the full quality workflow, choose **Approve workflows to run** on the cur
 
 After a change to the feed workflow, confirm that the status appears on the PR's current head.
 
-## Daily Telegram brief
+## Threat Intel Alerts
 
-The separate Telegram workflow runs at 09:17 Manila time (01:17 UTC).
-It compares published `main` snapshots at two daily cutoffs.
-It does not read pending data PRs or query the source feeds directly.
-On a scheduled run, no published changes means no inference or Telegram delivery.
-A missed daily run is not replayed.
+**Witch Dog | Threat Intel Alerts** runs when the published snapshot changes on `main`.
+It compares the exact before and after snapshots from the push.
+It does not read pending data PRs. Collection and human review still control when an alert can send.
+New CISA KEV entries or changes to vendor, product, due date, or required action qualify.
+Timestamp changes, removals alone, and Zero Wire changes do not trigger an alert.
+Reruns of the same push never resend. A separate manual send can repeat a recent update.
 
-The Telegram brief shows the Manila time window and separates the two public sources.
-Each source has counts for total, added, updated, and removed entries.
+CISA alerts show totals and change counts. Automatic alerts link to the published commit.
 CISA entries show linked vulnerability IDs, products, and due dates.
-Zero Wire entries show linked headlines. The brief lists up to three entries per source.
+The alert lists up to three new or materially updated entries.
 
 Qwen3 8B runs locally through Ollama and selects one lead topic from a fixed list.
 The model gets change counts and up to eight validated vulnerability IDs, not feed prose.
@@ -139,21 +140,26 @@ The GitHub Actions job summary shows whether the model contributed.
 
 ### Configure Telegram
 
-1. Start a private chat with the bot.
+1. Add the bot to the intended Telegram group and allow it to send messages.
 2. Open **Settings → Secrets and variables → Actions** in the Witch Dog repository.
 3. Add the repository secret `TELEGRAM_BOT_TOKEN`.
-4. Add the repository secret `TELEGRAM_CHAT_ID`.
-5. Open **Actions → Witch Dog daily Telegram brief → Run workflow** on `main`.
-6. Leave `send_brief` off to preview the latest 24 hours of published data in Actions.
-7. Turn on `send_brief` to send that real-data brief, even if the snapshots match.
+4. Set `TELEGRAM_CHAT_ID` to the group's exact negative numeric ID, including its minus sign.
+5. Open **Actions → Witch Dog | Threat Intel Alerts → Run workflow** on `main`.
+6. Leave `send_brief` off to preview the latest 24 hours of published KEV data in Actions.
+7. Turn on `send_brief` to send that brief, even if there are no alert-worthy changes.
+8. Confirm the message arrived in the intended group.
 
 Only the delivery step receives the secrets. Do not paste them into an issue, prompt, or workflow file.
+Both workflows refuse a positive private-chat ID.
 GitHub re-runs do not resend Telegram messages. Start a new manual run to send again.
 
-### Bonsai cybersecurity reading list
+### Consulting Brief
 
-The separate Bonsai workflow runs on manual dispatch only.
-It reads the latest reviewed Cloudflare Zero Wire items already published on `main`.
+**Witch Dog | Consulting Brief** runs at 18:00 Manila time (10:00 UTC).
+It compares Zero Wire items published on `main` at today's and yesterday's 18:00 cutoffs.
+It sends only for new articles or articles with a changed headline or summary.
+Publication-date edits and tracking parameters alone do not count.
+A missed run is not replayed. This compares snapshots; it does not maintain a Telegram receipt history.
 It does not fetch articles, scan repositories, or check your machines for exposure.
 Articles older than 30 days are excluded. Each link shows the original publication date.
 
@@ -164,10 +170,13 @@ It shows a source excerpt when the snapshot contains a complete, usable sentence
 Consulting notes are review suggestions, not evidence that any client is affected.
 The model sees headlines and dates only. It does not write the consulting notes.
 The workflow reports model-step time, including model load.
-An unavailable model leaves a date-ordered preview and does not send a message.
+If the model fails, the brief uses publication order and still sends eligible reviewed items.
 
-Run **Witch Dog Bonsai cybersecurity reading list** on `main` to preview it in Actions.
-Check `send_brief` to send one message using the same repository secrets as the daily brief.
+Run **Witch Dog | Consulting Brief** on `main` to preview recent articles without the cutoff comparison.
+Check `send_brief` to send one message using the same destination as Threat Intel Alerts.
+
+If an item exposes a Witch Dog coverage gap, propose a separate issue or reviewed PR.
+Record the source, missing check, and verification steps. No alert creates or merges a rule change.
 
 The workflow requests no thinking and allows five minutes for inference, including model load.
 If inference fails, the job reports its exit status and any recognized failure categories.

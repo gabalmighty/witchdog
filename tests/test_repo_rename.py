@@ -31,7 +31,7 @@ class RenameAndScheduleTests(unittest.TestCase):
         workflow = (
             ROOT / ".github" / "workflows" / "intelligence.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn('cron: "31 0,12 * * *"', workflow)
+        self.assertIn('cron: "31 0,4,12 * * *"', workflow)
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("push:", workflow)
         self.assertIn("branches: [main]", workflow)

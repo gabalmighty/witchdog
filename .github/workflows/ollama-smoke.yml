@@ -1,4 +1,4 @@
-name: Witch Dog OpenCode and Ollama smoke test
+name: Witch Dog | Local Model Smoke Check
 
 on:
   workflow_dispatch:

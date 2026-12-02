@@ -7,13 +7,15 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 from urllib.parse import urlsplit
 
-from intel_brief import SNAPSHOT, link, shortened
-from validate_intel import load_snapshot, validate_document
+from intel_brief import MANILA, SNAPSHOT, link, shortened, snapshot_at
+from validate_intel import load_snapshot, parse_json, validate_document
 
 MAX_AGE = dt.timedelta(days=30)
+EVENING_UTC = dt.time(10, tzinfo=dt.timezone.utc)
 
 # These are review recommendations, not claims about affected clients or versions.
 GUIDANCE = (
@@ -78,7 +80,31 @@ def publication(value):
         return None
 
 
-def reading_list(snapshot, now):
+def article_url(row):
+    return urlsplit(row["url"])._replace(query="", fragment="").geturl()
+
+
+def article_key(row):
+    # Ignore publication-time edits and tracking URLs for duplicate suppression.
+    normalized = (" ".join(row[field].split()) for field in ("title", "summary"))
+    return article_url(row), *normalized
+
+
+def evening_window(now):
+    now = now.astimezone(dt.timezone.utc)
+    end = dt.datetime.combine(now.date(), EVENING_UTC)
+    if end > now:
+        end -= dt.timedelta(days=1)
+    return end - dt.timedelta(days=1), end
+
+
+def reading_list(snapshot, now, *, prior=None, start=None):
+    if (prior is None) != (start is None):
+        raise ValueError("A scheduled brief needs both its previous snapshot and cutoff")
+    previous = set() if prior is None else {
+        article_key(row) for row in validate_document(prior, complete=True)
+        if row["source"] == "cloudflare-zero-wire"
+    }
     candidates = []
     for row in validate_document(snapshot, complete=True):
         if row["source"] != "cloudflare-zero-wire":
@@ -86,8 +112,8 @@ def reading_list(snapshot, now):
         published = publication(row["published"])
         if published is None or not dt.timedelta() <= now - published <= MAX_AGE:
             continue
-        url = urlsplit(row["url"])._replace(query="", fragment="").geturl()
-        if len(url) <= 240:
+        url = article_url(row)
+        if len(url) <= 240 and article_key(row) not in previous:
             candidates.append((published, url, row["title"], row["summary"]))
     items, seen = {}, set()
     for published, url, title, summary in sorted(candidates, key=lambda row: (-row[0].timestamp(), *row[1:])):
@@ -105,7 +131,11 @@ def reading_list(snapshot, now):
         "choices": list(items),
         "headlines": {key: {"date": row["date"], "title": row["title"]} for key, row in items.items()},
     }
-    return {"model": model, "items": items, "as_of": now.date().isoformat()}
+    result = {"model": model, "items": items, "as_of": now.date().isoformat()}
+    if start is not None:
+        local_start, local_end = (point.astimezone(MANILA) for point in (start, now))
+        result["window"] = f"{local_start:%Y-%m-%d %H:%M} to {local_end:%Y-%m-%d %H:%M} (Manila)"
+    return result
 
 
 def render(packet, choice, run_id):
@@ -114,13 +144,15 @@ def render(packet, choice, run_id):
     items = packet["items"]
     selected = choice in items
     ordered = ([choice] if selected else []) + [key for key in items if key != choice]
+    scope = packet.get("window") or f"As of {packet['as_of']} UTC"
     lines = [
         "<b>Witch Dog | Security Consulting Brief</b>",
-        f"Cloudflare Zero Wire snapshot · As of {html.escape(packet['as_of'])} UTC",
+        f"Cloudflare Zero Wire snapshot · {html.escape(scope)}",
         "",
     ]
     if not items:
-        lines.append("No eligible articles from the past 30 days in the published snapshot.")
+        lines.append("No new or updated articles worth including in this window." if "window" in packet else
+                     "No eligible articles from the past 30 days in the published snapshot.")
     else:
         lines.append("<b>What to review with clients</b>")
         units = 0
@@ -147,8 +179,14 @@ def render(packet, choice, run_id):
 
 
 def main():
-    if sys.argv[1:] == ["collect"]:
-        result = reading_list(load_snapshot(Path(SNAPSHOT)), dt.datetime.now(dt.timezone.utc))
+    if sys.argv[1:] in (["collect"], ["collect", "--scheduled"]):
+        now = dt.datetime.now(dt.timezone.utc)
+        if sys.argv[2:] == ["--scheduled"]:
+            start, end = evening_window(now)
+            prior, current = (parse_json(snapshot_at(point)) for point in (start, end))
+            result = reading_list(current, end, prior=prior, start=start)
+        else:
+            result = reading_list(load_snapshot(Path(SNAPSHOT)), now)
         print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
     elif sys.argv[1:] == ["render"]:
         packet = json.loads(os.environ["NEWS_PACKET"])
@@ -167,5 +205,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, RecursionError):
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
         raise SystemExit("Could not prepare a validated cybersecurity reading list.") from None

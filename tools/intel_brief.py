@@ -17,6 +17,7 @@ SLOT = dt.time(1, 17, tzinfo=dt.timezone.utc)
 SOURCES = ("cisa-kev", "cloudflare-zero-wire")
 SHA = re.compile(r"[0-9a-f]{40}")
 BRIEF_CVE = re.compile(r"CVE-[0-9]{4}-[0-9]{4,12}")
+KEV_ALERT_FIELDS = ("vendor", "product", "due_date", "required_action")
 MAX_SECTION_ITEMS = 3
 MAX_DETAIL_UNITS = 2600
 UTC = dt.timezone.utc
@@ -41,6 +42,10 @@ def git(*args):
 
 def snapshot_at(cutoff):
     sha = git("rev-list", "--first-parent", "-1", f"--before={cutoff.isoformat()}", "HEAD").decode().strip()
+    return snapshot_for_commit(sha)
+
+
+def snapshot_for_commit(sha):
     if not SHA.fullmatch(sha):
         raise ValueError("Missing main-branch history")
     blob = f"{sha}:{SNAPSHOT}"
@@ -49,7 +54,7 @@ def snapshot_at(cutoff):
     return git("show", blob)
 
 
-def compare(before, after):
+def compare(before, after, *, material_kev=False):
     old, new = (
         {row["id"]: row for row in validate_document(doc, complete=True)}
         for doc in (before, after)
@@ -60,6 +65,9 @@ def compare(before, after):
         new_ids = {key for key, row in new.items() if row["source"] == source}
         added = new_ids - old_ids
         updated = {key for key in old_ids & new_ids if old[key] != new[key]}
+        if material_kev and source == "cisa-kev":
+            updated = {key for key in updated
+                       if any(old[key][field] != new[key][field] for field in KEV_ALERT_FIELDS)}
         counts = {
             "total": len(new_ids),
             "added": len(added),
@@ -132,29 +140,33 @@ def section(source, title, url, counts, candidates):
     return "\n".join(lines)
 
 
-def brief(window_start, window_end, changes, details):
+def brief(window_start, window_end, changes, details, *, kev_only=False, published=None):
     kev, wire = (changes[source] for source in SOURCES)
     choices = {}
     if kev["added"]:
         choices["kev"] = "New entries in the CISA Known Exploited Vulnerabilities catalog."
-    if kev["updated"] or kev["removed"]:
+    if kev["updated"] or (kev["removed"] and not kev_only):
         choices["catalog"] = "Existing CISA catalog entries changed."
-    if any(wire[key] for key in ("added", "updated", "removed")):
+    if not kev_only and any(wire[key] for key in ("added", "updated", "removed")):
         choices["news"] = "Cloudflare Zero Wire changed. It is a news feed, not patch guidance."
 
     start, end = (point.astimezone(MANILA) for point in (window_start, window_end))
-    header = (
-        "<b>Witch Dog | Public Threat Intelligence</b>\n"
-        f"{start:%Y-%m-%d %H:%M} to {end:%Y-%m-%d %H:%M} (Manila)"
-    )
+    title = "Threat Intel Alert" if kev_only else "Public Threat Intelligence"
+    scope = (f"Published main update · {link('https://github.com/gabalmighty/witchdog/commit/' + published, published[:12])}"
+             if published else f"{start:%Y-%m-%d %H:%M} to {end:%Y-%m-%d %H:%M} (Manila)")
+    header = f"<b>Witch Dog | {title}</b>\n{scope}"
     if not choices:
-        header += "\n\nNo changes between the two published snapshots."
+        header += ("\n\nNo new or materially updated CISA KEV entries." if kev_only
+                   else "\n\nNo changes between the two published snapshots.")
     body = [
         section("cisa-kev", "CISA Known Exploited Vulnerabilities", KEV_CATALOG, kev, details["cisa-kev"]),
-        section("cloudflare-zero-wire", "Cloudflare Zero Wire", ZERO_WIRE.removesuffix("/feed"),
-                wire, details["cloudflare-zero-wire"])
-        + "\nNews and analysis, not patch guidance.",
     ]
+    if kev_only:
+        body.append("Check deployment exposure and vendor guidance. This alert does not establish a client finding.")
+        changes = {"cisa-kev": kev}
+    else:
+        body.append(section("cloudflare-zero-wire", "Cloudflare Zero Wire", ZERO_WIRE.removesuffix("/feed"),
+                            wire, details["cloudflare-zero-wire"]) + "\nNews and analysis, not patch guidance.")
     return {"model": {"changes": changes, "choices": choices},
             "header": header, "sections": body}
 
@@ -162,11 +174,25 @@ def brief(window_start, window_end, changes, details):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--latest", action="store_true", help="Compare the latest 24 hours of published data")
+    parser.add_argument("--kev-only", action="store_true", help="Show new or materially updated KEV entries")
+    parser.add_argument("--published", nargs=2, metavar=("BEFORE", "AFTER"), help="Compare a pushed main update")
     args = parser.parse_args(argv)
     start, end = window(dt.datetime.now(UTC), latest=args.latest)
     try:
-        changes, details = compare(*(parse_json(snapshot_at(point)) for point in (start, end)))
-        print(json.dumps(brief(start, end, changes, details), ensure_ascii=True))
+        published = None
+        if args.published:
+            parent, published = args.published
+            if (not all(SHA.fullmatch(sha) and sha != "0" * 40 for sha in (parent, published))
+                    or published != git("rev-parse", "HEAD").decode().strip()):
+                raise ValueError("Invalid published commit range")
+            git("merge-base", "--is-ancestor", parent, published)
+            before, after = map(snapshot_for_commit, (parent, published))
+        else:
+            before, after = map(snapshot_at, (start, end))
+        kev_only = args.kev_only or published is not None
+        changes, details = compare(parse_json(before), parse_json(after), material_kev=kev_only)
+        print(json.dumps(brief(start, end, changes, details, kev_only=kev_only, published=published),
+                         ensure_ascii=True))
         return 0
     except (ValueError, OSError, RecursionError, subprocess.SubprocessError):
         print("Daily intelligence HOLD: published snapshots could not be compared.", file=sys.stderr)

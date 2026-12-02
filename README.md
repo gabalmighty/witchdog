@@ -158,9 +158,9 @@ Witch Dog reads approved public feeds, including Cloudflare Zero Wire and CISA K
 
 The collector retains the complete CISA KEV catalog within a strict safety limit. The data update needs a reviewed PR.
 
-GitHub Actions checks the feeds twice each day. New data goes into a review pull request.
+GitHub Actions checks the feeds three times each day. New data goes into a review pull request.
 
-The planned times are 08:31 and 20:31 in Asia/Manila.
+The planned times are 08:31, 12:31, and 20:31 in Asia/Manila.
 
 A [scheduled run](https://github.com/gabalmighty/witchdog/actions/runs/46565402174) succeeded on `main`. Independent alert delivery still needs operator verification.
 
