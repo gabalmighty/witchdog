@@ -165,6 +165,11 @@ An unavailable model leaves a date-ordered preview and does not send a message.
 Run **Witch Dog Bonsai cybersecurity reading list** on `main` to preview it in Actions.
 Check `send_brief` to send one message using the same repository secrets as the daily brief.
 
+The workflow requests no thinking and allows five minutes for inference, including model load.
+If inference fails, the job reports its exit status and any recognized failure categories.
+It does not publish raw model or server logs.
+If the 27B model still times out, benchmark Bonsai 2 9B instead of increasing the budget again.
+
 ## Monitor schedule delivery
 
 Use a separate CI host for the schedule check.
