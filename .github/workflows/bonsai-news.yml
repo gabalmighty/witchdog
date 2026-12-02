@@ -1,0 +1,131 @@
+name: Witch Dog Bonsai cybersecurity reading list
+
+on:
+  workflow_dispatch:
+    inputs:
+      send_brief:
+        description: Send the accepted Bonsai reading list to Telegram (unchecked previews in Actions).
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: witchdog-bonsai-news
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.repository == 'gabalmighty/witchdog' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      packet: ${{ steps.news.outputs.packet }}
+      model_packet: ${{ steps.news.outputs.model_packet }}
+      has_items: ${{ steps.news.outputs.has_items }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Select recent published headlines
+        id: news
+        shell: bash
+        run: |
+          packet=$(python3 tools/bonsai_news.py collect)
+          printf 'packet=%s\n' "$packet" >>"$GITHUB_OUTPUT"
+          model_packet=$(jq -c '.model' <<<"$packet")
+          has_items=$(jq -r '(.items | length) > 0' <<<"$packet")
+          printf 'model_packet=%s\nhas_items=%s\n' "$model_packet" "$has_items" >>"$GITHUB_OUTPUT"
+
+  bonsai:
+    needs: collect
+    if: needs.collect.outputs.has_items == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    outputs:
+      choice: ${{ steps.rank.outputs.choice }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/intel_brief_model.sh
+          sparse-checkout-cone-mode: false
+      - name: Pick one headline with Bonsai 2 27B
+        id: rank
+        shell: bash
+        env:
+          BRIEF_PACKET: ${{ needs.collect.outputs.model_packet }}
+        run: bash tools/intel_brief_model.sh news
+
+  preview:
+    needs: [collect, bonsai]
+    if: ${{ !cancelled() && needs.collect.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/bonsai_news.py
+            tools/intel_brief.py
+            tools/validate_intel.py
+          sparse-checkout-cone-mode: false
+      - name: Render the reading list
+        env:
+          NEWS_PACKET: ${{ needs.collect.outputs.packet }}
+          CHOICE: ${{ needs.bonsai.outputs.choice }}
+        run: python3 tools/bonsai_news.py render
+      - name: Send one Telegram message
+        if: inputs.send_brief && github.run_attempt == 1 && needs.bonsai.result == 'success' && needs.bonsai.outputs.choice != ''
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import http.client
+          import json
+          import os
+          from pathlib import Path
+          import re
+
+          token = os.environ["TELEGRAM_BOT_TOKEN"]
+          chat = os.environ["TELEGRAM_CHAT_ID"]
+          if not re.fullmatch(r"[0-9]{1,20}:[A-Za-z0-9_-]{20,100}", token):
+              raise SystemExit("Check the TELEGRAM_BOT_TOKEN repository secret.")
+          if not re.fullmatch(r"-?[0-9]{1,20}", chat):
+              raise SystemExit("Check the TELEGRAM_CHAT_ID repository secret.")
+
+          text = Path(os.environ["RUNNER_TEMP"], "witchdog-bonsai-news.html").read_text(encoding="utf-8")
+          if not 1 <= len(text.encode("utf-16-le")) // 2 <= 3800:
+              raise SystemExit("Telegram message is outside the allowed size.")
+          payload = json.dumps({
+              "chat_id": chat, "text": text, "parse_mode": "HTML",
+              "link_preview_options": {"is_disabled": True},
+          }).encode()
+          connection = http.client.HTTPSConnection("api.telegram.org", timeout=15)
+          confirmed = False
+          try:
+              connection.request("POST", f"/bot{token}/sendMessage", payload,
+                                 {"Content-Type": "application/json"})
+              response = connection.getresponse()
+              if response.status == 200:
+                  reply = json.loads(response.read(65536))
+                  message = reply.get("result", {})
+                  confirmed = (reply.get("ok") is True and type(message.get("message_id")) is int
+                               and str(message.get("chat", {}).get("id")) == chat)
+          except (OSError, ValueError, AttributeError, http.client.HTTPException):
+              pass
+          finally:
+              connection.close()
+          if not confirmed:
+              raise SystemExit("Telegram delivery unconfirmed. Check bot access and Actions secrets.")
+          print("Telegram confirmed one message.")
+          PY

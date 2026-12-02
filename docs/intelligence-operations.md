@@ -150,6 +150,21 @@ The GitHub Actions job summary shows whether the model contributed.
 Only the delivery step receives the secrets. Do not paste them into an issue, prompt, or workflow file.
 GitHub re-runs do not resend Telegram messages. Start a new manual run to send again.
 
+### Bonsai cybersecurity reading list
+
+The separate Bonsai workflow runs on manual dispatch only.
+It reads the latest reviewed Cloudflare Zero Wire items already published on `main`.
+It does not fetch articles, scan repositories, or check your machines for exposure.
+Articles older than 30 days are excluded. Each link shows the original publication date.
+
+Ollama runs Bonsai 2 27B locally and selects one headline from up to six.
+The brief shows that pick and up to two other recent reads.
+The workflow reports model-step time, including model load.
+An unavailable model leaves a date-ordered preview and does not send a message.
+
+Run **Witch Dog Bonsai cybersecurity reading list** on `main` to preview it in Actions.
+Check `send_brief` to send one message using the same repository secrets as the daily brief.
+
 ## Monitor schedule delivery
 
 Use a separate CI host for the schedule check.
