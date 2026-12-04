@@ -25089,6 +25089,20 @@
       "vendor": "Acronis"
     },
     {
+      "cve": "CVE-2026-87887",
+      "due_date": "2026-12-17",
+      "id": "cisa-kev:CVE-2026-87887",
+      "product": "Acronis Backup",
+      "published": "2026-12-03",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Acronis Backup plugin for cPanel & WHM and Acronis Backup extension for Plesk contain an incorrect authorization vulnerability that allows for sensitive information disclosure.",
+      "title": "Acronis Acronis Backup Incorrect Authorization Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Acronis"
+    },
+    {
       "cve": "CVE-2026-87902",
       "due_date": "2026-09-28",
       "id": "cisa-kev:CVE-2026-87902",
@@ -25463,5 +25477,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-01T03:01:15+00:00"
+  "updated_utc": "2026-12-04T01:25:00+00:00"
 }
