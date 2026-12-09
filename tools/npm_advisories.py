@@ -5,9 +5,12 @@ import datetime as dt
 import hashlib
 import http.client
 import json
+import os
 from pathlib import Path
 import re
 import sys
+import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -34,16 +37,42 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+RETRYABLE_HTTP = {403, 429, 500, 502, 503, 504}
+MAX_ATTEMPTS = 3
+
+
 def fetch(url):
-    request = Request(url, headers={
+    headers = {
         "Accept": "application/vnd.github+json" if url.startswith(API + "?") else "application/json",
         "User-Agent": "WitchDog-Public-Advisories",
-    })
-    with build_opener(NoRedirect()).open(request, timeout=20) as response:
-        raw = response.read(MAX_BYTES + 1)
-        if len(raw) > MAX_BYTES:
-            raise ValueError("Public response exceeds the input limit")
-        return parse_json(raw), response.headers.get("Link", "")
+    }
+    # Authenticated GitHub API calls use the per-token rate limit instead of the
+    # low unauthenticated limit shared by hosted runner egress IPs. The token is
+    # only ever sent to the GitHub Advisory API host, never to other sources.
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token and url.startswith(API + "?"):
+        headers["Authorization"] = f"Bearer {token}"
+    request = Request(url, headers=headers)
+    opener = build_opener(NoRedirect())
+    for attempt in range(MAX_ATTEMPTS):
+        try:
+            with opener.open(request, timeout=20) as response:
+                raw = response.read(MAX_BYTES + 1)
+                if len(raw) > MAX_BYTES:
+                    raise ValueError("Public response exceeds the input limit")
+                return parse_json(raw), response.headers.get("Link", "")
+        except HTTPError as error:
+            if error.code not in RETRYABLE_HTTP:
+                raise ValueError(f"Public source returned HTTP {error.code}") from None
+            if attempt == MAX_ATTEMPTS - 1:
+                raise ValueError(f"Public source returned HTTP {error.code} after retries") from None
+            retry_after = (error.headers.get("Retry-After", "") if error.headers else "").strip()
+            delay = int(retry_after) if retry_after.isdecimal() else 2 ** attempt * 2
+            time.sleep(min(delay, 30))
+        except (URLError, http.client.HTTPException, TimeoutError):
+            if attempt == MAX_ATTEMPTS - 1:
+                raise
+            time.sleep(2 ** attempt * 2)
 
 
 def timestamp(value):
@@ -294,8 +323,14 @@ def main(argv=None):
                 result = lookup(args.cve)
             print(json.dumps(result, indent=2, ensure_ascii=True))
         return 0
-    except (OSError, ValueError, KeyError, TypeError, RecursionError, http.client.HTTPException):
-        parser.exit(2, "Advisory operation HOLD: source or local input is unavailable, incomplete, or invalid.\n")
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, http.client.HTTPException) as error:
+        # Surface only bounded, plain-text validation reasons (for example an HTTP
+        # status from the public source) so an operator can tell a rate limit from
+        # invalid data. Raw responses, URLs, and credentials are never included.
+        reason = str(error) if isinstance(error, ValueError) else ""
+        detail = f" Reason: {reason}" if re.fullmatch(r"[A-Za-z0-9 .,:()-]{1,120}", reason) else ""
+        parser.exit(2, "Advisory operation HOLD: source or local input is unavailable, incomplete, "
+                       f"or invalid.{detail}\n")
 
 
 if __name__ == "__main__":
