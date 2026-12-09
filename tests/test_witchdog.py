@@ -78,6 +78,22 @@ class ScannerTests(unittest.TestCase):
             self.assertEqual((evidence["F06"], evidence["A02"], evidence["A03"]),
                              ("SOURCE_DECLARED", "UNKNOWN", "UNKNOWN"))
             self.assertNotIn("not-a-real-secret", json.dumps(r))
+    @unittest.skipUnless(shutil.which("git"), "git required")
+    def test_wwwroot_backup_filename_warns_e03(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "work"
+            repo = root / "portal"
+            backup = repo / "wwwroot" / "backups"
+            backup.mkdir(parents=True)
+            subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+            (backup / "customer.bak").write_text("fixture backup bytes\n")
+            (repo / "wwwroot" / "index.html").write_text("<html>fixture</html>\n")
+            subprocess.run(["git", "-C", str(repo), "add", "."], capture_output=True, check=True)
+            result = witchdog.inspect(repo, root)
+            e03 = [x for x in result["findings"] if x["control"] == "E03"]
+            self.assertEqual(len(e03), 1)
+            self.assertEqual(e03[0]["status"], "WARN")
+            self.assertIn("wwwroot/backups/customer.bak", e03[0]["evidence"])
     def test_feed_parsing(self):
         self.assertEqual(len(intel.parse_zero_wire(RSS)), 1)
         self.assertEqual(intel.parse_kev(KEV)[0]["cve"], "CVE-2026-12345")

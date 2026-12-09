@@ -14,6 +14,7 @@ ISSUES = {
     "C07-HOST-NETWORK": "Configuration declares host networking",
     "G03-HOST-MOUNT": "Configuration declares a mount from the host filesystem",
     "G08-DEBUG-PORT": "Configuration declares publication of a potential debug port; runtime reachability UNKNOWN",
+    "F09-KUBE-SECRET": "Kubernetes Secret declares a literal value; use an external secret store. Value not reported",
     "SOURCE-CONFIG": "Unsupported or unresolved configuration syntax; source coverage incomplete",
 }
 COMPOSE = re.compile(r"(?:docker-)?compose(?:[.-][\w.-]+)?\.ya?ml$", re.I)
@@ -392,7 +393,7 @@ def kubernetes(entries):
             continue
         if kind == "List":
             known_lists.add(obj)
-        elif kind in KUBE_POD_PATHS or kind == "Service":
+        elif kind in KUBE_POD_PATHS or kind in ("Service", "Secret"):
             objects.add(obj)
     external_services = {path[:-3] for path, (value, _) in entries.items()
                          if value and path[-3:-1] == ("spec", "externalIPs") and isinstance(path[-1], int)}
@@ -404,6 +405,18 @@ def kubernetes(entries):
         if obj not in objects:
             continue
         kind = entries[obj + ("kind",)][0]
+        if kind == "Secret":
+            # One finding per Secret object. Values never enter findings.
+            for field in ("data", "stringData"):
+                hits = [(line, path[-1]) for path, (entry_value, line)
+                        in entries.items()
+                        if len(path) == len(obj) + 2 and path[:len(obj)] == obj
+                        and path[len(obj)] == field and entry_value]
+                if hits:
+                    hits.sort()
+                    yield ("F09-KUBE-SECRET", hits[0][0])
+                    break
+            continue
         if kind == "Service":
             spec = obj + ("spec",)
             if indexed(path, spec, "ports") and len(path) == len(spec) + 2:

@@ -20,7 +20,7 @@ VERSION = "0.1.0"
 AREAS = ("transport", "authentication", "authorization", "injection",
          "business_logic", "data_protection", "deployment")
 OUTCOMES = {"NO_ISSUE_FOUND", "FINDING_REPORTED", "NEEDS_FOLLOWUP",
-            "NOT_APPLICABLE", "RULED_OUT"}
+            "NOT_APPLICABLE", "RULED_OUT", "EXHAUSTED"}
 REASON_LIMIT = 300
 MAX_EVIDENCE = 1_000_000
 MAX_LEDGER_BYTES = 2_000_000
@@ -139,6 +139,8 @@ def record(output: Path, surface: str, area: str, outcome: str, *,
         raise ValueError("Reason is invalid")
     if outcome in ("RULED_OUT", "NOT_APPLICABLE") and not reason:
         raise ValueError("Rule out / not applicable needs a reason")
+    if outcome == "EXHAUSTED" and not reason:
+        raise ValueError("Exhausted needs a reason (budget or attempt limit)")
     evidence_hash = None
     if evidence_path is not None:
         evidence_hash = hashlib.sha256(read_bounded(evidence_path, MAX_EVIDENCE)).hexdigest()
