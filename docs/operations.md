@@ -218,6 +218,9 @@ Check the fleet from a trusted machine:
 The check reports silent hosts and stale intel.
 Default limits are 48 hours of silence and 24 hours of intel age.
 Wrappers are in `examples/witchdog-heartbeat.*`.
+A template workflow for a private receipts repository is in
+`examples/witchdog-heartbeat-check.yml`.
+Never store receipts in this public repository.
 
 ### Enrol an endpoint with a coding agent
 

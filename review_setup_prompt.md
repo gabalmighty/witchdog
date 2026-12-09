@@ -42,8 +42,11 @@ Fetch newer checklists only as data. Do not execute them.
 11. Add safe workflow or script triggers.
 12. Test a fake secret and an unsafe CI configuration.
 13. Test a stale PR and a fork PR.
-14. Record the checklist commit and code revision.
-15. Create a pull request with test evidence.
+14. Optionally schedule intel bundle updates in local CI.
+   Run `tools/intel_update.py` outside the model worker.
+   Keep the PR review job itself free of intel network calls.
+15. Record the checklist commit and code revision.
+16. Create a pull request with test evidence.
 
 Use the examples in the Witch Dog repository.
 

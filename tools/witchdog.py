@@ -12,7 +12,7 @@ import shutil
 import sys
 from pathlib import Path
 
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 SOURCE_FILE_LIMIT = 262144
 SOURCE_FILE_COUNT = 500
 SOURCE_BYTES = 8 * 1024 * 1024

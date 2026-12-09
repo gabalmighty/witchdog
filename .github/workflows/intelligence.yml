@@ -264,7 +264,10 @@ jobs:
       - name: Merge validated data bundle PR
         if: ${{ !cancelled() && steps.match.outcome == 'success' && steps.verify.outcome == 'success' }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          # Merge with the PAT when present. Pushes made with GITHUB_TOKEN
+          # do not trigger follow-up workflows (quality, Telegram alerts).
+          # A PAT merge does. Fallback token keeps the merge itself working.
+          GH_TOKEN: ${{ secrets.WITCHDOG_PAT || github.token }}
         shell: bash
         run: |
           [[ "$PR_SHA" =~ ^[0-9a-f]{40}$ && "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]

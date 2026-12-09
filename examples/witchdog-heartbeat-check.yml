@@ -1,0 +1,97 @@
+# Witch Dog fleet heartbeat check — TEMPLATE for a PRIVATE receipts repo.
+#
+# Copy this file into a private repository that stores heartbeat receipts
+# under receipts/. Endpoints push receipts there (or a collector job does).
+# This public Witch Dog repository must never store receipts.
+#
+# Before first use, replace PINNED_WITCHDOG_SHA with a reviewed commit.
+# Keep the scheduled run and Telegram secrets in the private repository only.
+name: Witch Dog | Fleet Heartbeat Check
+
+on:
+  schedule:
+    # Every 6 hours, offset from intel collection runs.
+    - cron: "37 2,8,14,20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out receipts (private, this repository)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out pinned Witch Dog tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gabalmighty/witchdog
+          ref: PINNED_WITCHDOG_SHA
+          path: witchdog
+          persist-credentials: false
+      - name: Run fleet heartbeat check
+        id: check
+        shell: bash
+        run: |
+          set +e
+          python3 witchdog/tools/heartbeat.py check --dir receipts > "$RUNNER_TEMP/heartbeat.json"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/heartbeat.json"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import json, os, pathlib
+          packet = json.loads(pathlib.Path(os.environ["RUNNER_TEMP"], "heartbeat.json").read_text())
+          lines = ["### Witch Dog fleet heartbeat", "", f"- Status: **{packet['status']}**",
+                   f"- Hosts: {', '.join(packet.get('hosts', [])) or 'none'}"]
+          for hold in packet.get("holds", []):
+              lines.append(f"- HOLD {hold.get('host_id')}: {hold.get('reason')}")
+          pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines) + "\n")
+          PY
+      - name: Send Telegram alert on HOLD
+        if: ${{ steps.check.outputs.code == '2' }}
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'PY'
+          import html, http.client, json, os, pathlib, re
+          token = os.environ["TELEGRAM_BOT_TOKEN"]
+          chat_id = os.environ["TELEGRAM_CHAT_ID"]
+          if not re.fullmatch(r"[0-9]{1,20}:[A-Za-z0-9_-]{20,100}", token):
+              raise SystemExit("Set TELEGRAM_BOT_TOKEN in this private repository.")
+          if not re.fullmatch(r"-[1-9][0-9]{0,19}", chat_id):
+              raise SystemExit("Set TELEGRAM_CHAT_ID to the intended group ID.")
+          packet = json.loads(pathlib.Path(os.environ["RUNNER_TEMP"], "heartbeat.json").read_text())
+          holds = "; ".join(f"{h.get('host_id')}: {h.get('reason')}" for h in packet.get("holds", []))
+          text = ("<b>Witch Dog | Fleet heartbeat HOLD</b>\n"
+                  f"Holds: {html.escape(holds or 'unknown')}\n"
+                  "Check the private receipts repository and the endpoint scheduler.")
+          if not 1 <= len(text.encode("utf-16-le")) // 2 <= 3800:
+              raise SystemExit("Telegram message outside allowed size.")
+          payload = json.dumps({"chat_id": chat_id, "text": text, "parse_mode": "HTML",
+                                "link_preview_options": {"is_disabled": True}}).encode()
+          connection = http.client.HTTPSConnection("api.telegram.org", timeout=15)
+          confirmed = False
+          try:
+              connection.request("POST", f"/bot{token}/sendMessage", payload,
+                                 {"Content-Type": "application/json"})
+              response = connection.getresponse()
+              if response.status == 200:
+                  reply = json.loads(response.read(65536))
+                  result = reply.get("result", {})
+                  confirmed = (reply.get("ok") is True and type(result.get("message_id")) is int
+                               and str((result.get("chat") or {}).get("id")) == chat_id)
+          except (OSError, ValueError, AttributeError, http.client.HTTPException):
+              confirmed = False
+          finally:
+              connection.close()
+          if not confirmed:
+              raise SystemExit("Telegram delivery unconfirmed.")
+          print("Telegram confirmed one heartbeat alert.")
+          PY
