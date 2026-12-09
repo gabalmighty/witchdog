@@ -1,5 +1,12 @@
 # Witch Dog changelog
 
+## Unreleased
+
+### Fixed
+
+- EPSS errors now name the URL error reason type.
+- Auto-merge pushes now trigger follow-up workflows.
+
 ## 0.5.0 — 2026-12-10
 
 Signed intel freshness release.

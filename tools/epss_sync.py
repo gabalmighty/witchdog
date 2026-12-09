@@ -132,6 +132,9 @@ def fetch_scores(wanted, today=None):
     code = getattr(last, "code", None)
     if isinstance(code, int):
         detail = f"{detail} HTTP {code}"
+    reason = getattr(last, "reason", None)
+    if reason is not None and not isinstance(reason, str):
+        detail = f"{detail} reason={type(reason).__name__}"
     raise ValueError(f"EPSS sources unavailable ({detail})") from last
 
 
@@ -188,6 +191,9 @@ def write_empty(output):
 
 
 def collect(latest_path, output):
+    sibling = str(Path(__file__).resolve().parent)
+    if sibling not in sys.path:
+        sys.path.insert(0, sibling)
     from validate_intel import load_snapshot, validate_document as validate_latest
     document = load_snapshot(Path(latest_path))
     rows = validate_latest(document, complete=True)

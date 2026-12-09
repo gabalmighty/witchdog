@@ -78,6 +78,15 @@ class EpssTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "EPSS sources unavailable"):
                 epss_sync.fetch_scores({"CVE-2021-44228"})
 
+    def test_fetch_error_detail_names_url_error_reason(self):
+        import socket
+        import urllib.error
+        from unittest import mock
+        failure = urllib.error.URLError(socket.gaierror("name resolution failed"))
+        with mock.patch.object(epss_sync, "_fetch_one", side_effect=failure):
+            with self.assertRaisesRegex(ValueError, r"URLError reason=gaierror"):
+                epss_sync.fetch_scores({"CVE-2021-44228"})
+
     def test_document_round_trip_and_tamper(self):
         document = {
             "schema_version": 1,

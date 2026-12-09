@@ -289,6 +289,9 @@ def _read_bounded(path, limit):
 
 def collect_bundle(directory, issued_utc=None):
     """Read and validate a repo-layout intel directory; return (manifest, files)."""
+    sibling = str(Path(__file__).resolve().parent)
+    if sibling not in sys.path:
+        sys.path.insert(0, sibling)
     directory = Path(directory)
     files = {}
     for path in BUNDLE_FILES:
