@@ -25494,6 +25494,15 @@
       "url": "https://radar.cloudflare.com/zero-wire/emudhra-certificate-compromise"
     },
     {
+      "id": "zero-wire:f5-big-ip-apm-vdi-rce@2026-12-09",
+      "published": "Wed, 09 Dec 2026 00:00:00 GMT",
+      "source": "cloudflare-zero-wire",
+      "source_kind": "CURATED_NEWS_NOT_PATCH_AUTHORITY",
+      "summary": "Prioritize patching. F5 published its advisory and engineering hotfixes, and CISA added the CVE to its Known Exploited Vulnerabilities catalog. Install the December 9, 2026 engineering hotfix F5 lists for each BIG-IP APM",
+      "title": "F5 BIG-IP APM flaw exploited for unauthenticated code execution when a VDI profile is configured",
+      "url": "https://radar.cloudflare.com/zero-wire/f5-big-ip-apm-vdi-rce"
+    },
+    {
       "id": "zero-wire:iis2bleed-http-sys-over-read@2026-12-08",
       "published": "Tue, 08 Dec 2026 00:00:00 GMT",
       "source": "cloudflare-zero-wire",
@@ -25607,5 +25616,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-09T18:46:05+00:00"
+  "updated_utc": "2026-12-09T19:06:06+00:00"
 }
