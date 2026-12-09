@@ -1,0 +1,139 @@
+name: Witch Dog | Intel Freshness Alert
+
+on:
+  schedule:
+    # Every 4 hours UTC, offset from the 3x-daily collection runs.
+    # 09:17, 13:17, 17:17, 21:17, 01:17, 05:17 in Asia/Manila.
+    # GitHub can delay or drop scheduled events. An independent external
+    # monitor (see docs/intelligence-operations.md) remains the primary
+    # safety net; this workflow is the in-repo second signal.
+    - cron: "17 1,5,9,13,17,21 * * *"
+  workflow_dispatch:
+    inputs:
+      send_alert:
+        description: Send the alert to Telegram even on manual dispatch.
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: witchdog-intel-alert
+  cancel-in-progress: false
+
+jobs:
+  facts:
+    if: github.repository == 'gabalmighty/witchdog' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.check.outputs.code }}
+      alert_json: ${{ steps.check.outputs.alert_json }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.11"
+      - name: Check schedule and bot PR freshness
+        id: check
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          python3 tools/intel_alert.py --output "$RUNNER_TEMP/intel-alert.json" \
+            > "$RUNNER_TEMP/intel-alert-stdout.json"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/intel-alert-stdout.json"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "alert_json=$(cat "$RUNNER_TEMP/intel-alert-stdout.json")" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import json, os, pathlib
+          try:
+              packet = json.loads(pathlib.Path(os.environ["RUNNER_TEMP"], "intel-alert-stdout.json").read_text())
+          except Exception:
+              packet = {"status": "HOLD", "reasons": ["ALERT_CHECK_FAILED"]}
+          lines = ["### Witch Dog intel freshness", "", f"- Status: **{packet['status']}**"]
+          lines.append(f"- Last schedule success: {packet.get('last_schedule_success_utc') or 'none'}")
+          lines.append(f"- Bot PR count: {packet.get('bot_pr_count')} (oldest age hours: {packet.get('bot_pr_age_hours')})")
+          if packet.get("reasons"):
+              lines.append("- Reasons: " + ", ".join(packet["reasons"]))
+          pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+  deliver:
+    needs: facts
+    if: >-
+      ${{ !cancelled() && needs.facts.outputs.code == '2' &&
+      (github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.send_alert)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions: {}
+    steps:
+      - name: Send one Telegram freshness alert
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ALERT_JSON: ${{ needs.facts.outputs.alert_json }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import html, http.client, json, os, pathlib, re
+
+          token = os.environ["TELEGRAM_BOT_TOKEN"]
+          chat_id = os.environ["TELEGRAM_CHAT_ID"]
+          if not re.fullmatch(r"[0-9]{1,20}:[A-Za-z0-9_-]{20,100}", token):
+              raise SystemExit("Telegram token is missing or invalid. Check the Actions secret.")
+          if not re.fullmatch(r"-[1-9][0-9]{0,19}", chat_id):
+              raise SystemExit("Set TELEGRAM_CHAT_ID to the negative ID of the intended Telegram group.")
+          packet = json.loads(os.environ["ALERT_JSON"])
+          reasons = ", ".join(str(r) for r in packet.get("reasons", [])) or "unknown"
+          run_id = os.environ["GITHUB_RUN_ID"]
+          text = (
+              "<b>Witch Dog | Intel freshness HOLD</b>\n"
+              f"Reasons: {html.escape(reasons)}\n"
+              f"Last schedule success: {html.escape(str(packet.get('last_schedule_success_utc')))}\n"
+              f"Bot PRs waiting: {html.escape(str(packet.get('bot_pr_count')))} "
+              f"(oldest {html.escape(str(packet.get('bot_pr_age_hours')))}h)\n"
+              "Endpoints keep the last verified bundle until collection recovers. "
+              "Check WITCHDOG_PAT, INTEL_SIGNING_PRIVATE_KEY, and the data PR.\n"
+              f'<a href="https://github.com/gabalmighty/witchdog/actions/runs/{run_id}">View GitHub Actions run</a>'
+          )
+          if not 1 <= len(text.encode("utf-16-le")) // 2 <= 3800:
+              raise SystemExit("Telegram alert is outside the allowed size.")
+          payload = json.dumps({
+              "chat_id": chat_id, "text": text, "parse_mode": "HTML",
+              "link_preview_options": {"is_disabled": True},
+          }).encode()
+          connection = http.client.HTTPSConnection("api.telegram.org", timeout=15)
+          confirmed = False
+          try:
+              connection.request("POST", f"/bot{token}/sendMessage", payload,
+                                 {"Content-Type": "application/json"})
+              response = connection.getresponse()
+              if response.status == 200:
+                  reply = json.loads(response.read(65536))
+                  result = reply.get("result", {})
+                  chat = result.get("chat", {})
+                  confirmed = (reply.get("ok") is True
+                               and type(result.get("message_id")) is int
+                               and str(chat.get("id")) == chat_id
+                               and chat.get("type") in {"group", "supergroup"})
+          except (OSError, ValueError, AttributeError, http.client.HTTPException):
+              confirmed = False
+          finally:
+              connection.close()
+          if not confirmed:
+              raise SystemExit("Telegram delivery unconfirmed. Check bot access and Actions secrets.")
+          pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text(
+              "Telegram freshness alert confirmed.\n", encoding="utf-8")
+          print("Telegram confirmed one freshness alert.")
+          PY

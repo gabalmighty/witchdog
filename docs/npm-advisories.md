@@ -60,3 +60,11 @@ Verify the installed or running version separately before making a deployment cl
 
 This workflow does not update `data/intel/latest.json`, open PRs, or send Telegram messages.
 Confirm collection and local matching before adding separate watchlist notifications.
+
+The feed collection workflow also collects this snapshot.
+It commits the snapshot inside the signed intel bundle.
+Endpoints receive it with `tools/intel_update.py`.
+Scans report the snapshot range count in the intel section.
+This separate workflow remains as a fast visibility artifact.
+Neither path sends client package data anywhere.
+Only the public watchlist names leave your machine.

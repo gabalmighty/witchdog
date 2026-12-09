@@ -46,7 +46,14 @@ jobs:
       - name: Check agent planner without network
         run: python tools/agent_plan.py --help
       - name: Check intelligence watchdog
-        run: python tools/intel_health.py --help
+        run: |
+          python tools/intel_health.py --help
+          python tools/intel_alert.py --help
+          python tools/intel_bundle.py --help
+          python tools/intel_update.py --help
+          python tools/epss_sync.py --help
+          python tools/campaign_candidates.py --help
+          python tools/heartbeat.py --help
       - name: Validate curated developer threat catalog
         run: python tools/validate_campaign.py --file data/intel/campaigns/developer-supply-chain-2026.json
       - name: Validate initial public data

@@ -125,7 +125,9 @@ The workflow also accepts a manual trigger.
 
 A push to main starts the feed pipeline when a tracked intelligence source changes.
 
-The workflow proposes a data-only pull request. It does not merge the request.
+The workflow proposes a data-only pull request.
+The verify job squash-merges it after all gates pass.
+Gates include schema checks, the bundle signature, and quality checks.
 
 See [intelligence operations](intelligence-operations.md) for the first-run check.
 
@@ -135,11 +137,21 @@ Use a separate CI machine to check the GitHub schedule.
 
     python3 tools/intel_health.py --max-age-hours 16
 
-Configure the CI monitor to alert when the command returns code 2.
+The combined check also flags a stale bot data PR:
+
+    python3 tools/intel_alert.py
+
+Configure the CI monitor to alert when either command returns code 2.
+The in-repo freshness alert workflow is a second signal, not a replacement.
 
 A missing scheduled run is a failure. Do not infer feed freshness from an old data file.
 
-## Update Witch Dog
+## Update Witch Dog code and intel data
+
+Code and data update through different paths.
+Never mix the two paths on an endpoint.
+
+### Code updates stay manual
 
 Use a reviewed release or exact commit on production hosts.
 
@@ -148,6 +160,64 @@ Do not run a privileged unattended task that pulls and executes new main code.
 Download and test new code in a separate directory.
 
 Move the reviewed version into the production job after approval.
+
+### Intel data updates are automatic and verified
+
+Endpoints receive signed intel bundles without code changes.
+
+Linux and macOS:
+
+    python3 tools/intel_update.py --out .witchdog/intel
+
+Windows:
+
+    py -3 tools/intel_update.py --out .witchdog\intel
+
+The updater fetches fixed GitHub hosts only.
+It verifies the pinned bundle public key.
+It verifies every file digest in the manifest.
+It refuses an issue time older than the installed bundle.
+A failure keeps the previous bundle unchanged.
+
+Schedule the updater about every six hours.
+Use an unprivileged account for the scheduled job.
+Randomize the start time when your scheduler supports it.
+Ready wrappers are in `examples/witchdog-intel-update.*`.
+The wrappers update data only. They never update code.
+
+Scans read intel in this order:
+
+1. The `--intel-dir PATH` value, when you supply one.
+2. The `WITCHDOG_INTEL_DIR` environment value, when set.
+3. The installed bundle in `.witchdog/intel`.
+4. The bundled snapshot in `data/intel`.
+
+Every report records intel status, age, and signature state.
+Add `--intel-max-age-hours N` to enforce a freshness limit.
+An exceeded limit adds a coverage gap and a PARTIAL result.
+An invalid bundle signature always adds a coverage gap.
+
+When you supply `--dependency-db`, the scan also correlates findings.
+Correlation writes `kev-correlation.json` beside `dependencies.json`.
+Matches stay `POTENTIAL` until prerequisites are verified separately.
+
+### Endpoint heartbeat receipts
+
+Emit one receipt after each scheduled scan:
+
+    python3 tools/heartbeat.py emit --host-id ws-01 \
+      --scan-json .witchdog/runs/scan.json --output receipts/ws-01.json
+
+Use a pseudonymous host label. Never use a real hostname.
+Receipts contain no addresses, secrets, or command lines.
+Copy receipts to one private folder an operator controls.
+Check the fleet from a trusted machine:
+
+    python3 tools/heartbeat.py check --dir receipts
+
+The check reports silent hosts and stale intel.
+Default limits are 48 hours of silence and 24 hours of intel age.
+Wrappers are in `examples/witchdog-heartbeat.*`.
 
 ## Protect CI
 

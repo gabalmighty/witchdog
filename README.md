@@ -156,23 +156,34 @@ OUTPUT: List the checks run, private report locations, findings, and unknowns. D
 
 Witch Dog reads approved public feeds, including Cloudflare Zero Wire and CISA KEV.
 
-The collector retains the complete CISA KEV catalog within a strict safety limit. The data update needs a reviewed PR.
+The collector retains the complete CISA KEV catalog within a strict safety limit.
 
-GitHub Actions checks the feeds three times each day. New data goes into a review pull request.
+GitHub Actions checks the feeds three times each day.
+Each run publishes a signed intel bundle through a data pull request.
+The verify job merges the PR after schema, signature, and quality checks pass.
 
 The planned times are 08:31, 12:31, and 20:31 in Asia/Manila.
 
-A [scheduled run](https://github.com/gabalmighty/witchdog/actions/runs/46565402174) succeeded on `main`. Independent alert delivery still needs operator verification.
-
 [View the workflow](.github/workflows/intelligence.yml) and [check its status](docs/intelligence-operations.md).
 
+Endpoints update signed intel data without updating code:
+
+```bash
+python3 tools/intel_update.py --out .witchdog/intel
+```
+
+Schedule that command about every six hours.
+See [endpoint update operations](docs/operations.md#intel-data-updates-are-automatic-and-verified).
+Scans report intel age and signature state in every report.
+
 For reviewed npm advisories, use the [public watchlist or exact CVE lookup](docs/npm-advisories.md).
+The signed bundle now carries the current npm snapshot to endpoints.
 Compare approved client lockfiles offline. Do not send client dependency data to GitHub Actions or Telegram.
 
 Use an independent CI machine to detect a missed scheduled run.
 
 ```bash
-python3 tools/intel_health.py --max-age-hours 16
+python3 tools/intel_alert.py
 ```
 
 ## Agent planning and coverage

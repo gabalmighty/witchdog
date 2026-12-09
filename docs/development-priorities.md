@@ -8,7 +8,7 @@ Use separate branches and reviewed pull requests for each workstream.
 
 | Issue | Work | Next action |
 |---|---|---|
-| [#21](https://github.com/gabalmighty/witchdog/issues/21) | Intelligence reliability | Scheduled refresh and bot PR verified. Verify the independent alert. |
+| [#21](https://github.com/gabalmighty/witchdog/issues/21) | Intelligence reliability | Signed bundle, gated auto-merge, and freshness alerts are implemented. Verify the first scheduled runs and the independent alert after merge. |
 | [#24](https://github.com/gabalmighty/witchdog/issues/24) | Scan current and historical Git secrets | Build a pinned offline scanner adapter with private, redacted evidence. |
 
 Scheduled run 46565402174 updated data PR #31. See [intelligence operations](intelligence-operations.md).

@@ -1,0 +1,210 @@
+{
+  "schema_version": 1,
+  "source": "https://api.github.com/advisories",
+  "collected_at": "2026-12-09T16:39:55.797227Z",
+  "packages": [
+    "ws"
+  ],
+  "advisories": [
+    {
+      "ghsa": "GHSA-2mhh-w6q8-5hxw",
+      "cve": "CVE-2016-10518",
+      "package": "ws",
+      "range": "< 1.0.1",
+      "fixed": "1.0.1",
+      "severity": "low",
+      "updated": "2023-09-18T21:26:42Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-37g9-w4hg-h9qr",
+      "cve": "CVE-2026-140009",
+      "package": "ws",
+      "range": "< 5.2.8",
+      "fixed": "5.2.8",
+      "severity": "high",
+      "updated": "2026-12-01T18:12:49Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-37g9-w4hg-h9qr",
+      "cve": "CVE-2026-140009",
+      "package": "ws",
+      "range": ">= 6.0.0, < 6.2.7",
+      "fixed": "6.2.7",
+      "severity": "high",
+      "updated": "2026-12-01T18:12:49Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-37g9-w4hg-h9qr",
+      "cve": "CVE-2026-140009",
+      "package": "ws",
+      "range": ">= 7.0.0, < 7.5.14",
+      "fixed": "7.5.14",
+      "severity": "high",
+      "updated": "2026-12-01T18:12:49Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-37g9-w4hg-h9qr",
+      "cve": "CVE-2026-140009",
+      "package": "ws",
+      "range": ">= 8.0.0, < 8.23.0",
+      "fixed": "8.23.0",
+      "severity": "high",
+      "updated": "2026-12-01T18:12:49Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-3h5v-q93c-6h6q",
+      "cve": "CVE-2024-37890",
+      "package": "ws",
+      "range": ">= 2.1.0, < 5.2.4",
+      "fixed": "5.2.4",
+      "severity": "high",
+      "updated": "2026-05-13T15:25:52Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-3h5v-q93c-6h6q",
+      "cve": "CVE-2024-37890",
+      "package": "ws",
+      "range": ">= 6.0.0, < 6.2.3",
+      "fixed": "6.2.3",
+      "severity": "high",
+      "updated": "2026-05-13T15:25:52Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-3h5v-q93c-6h6q",
+      "cve": "CVE-2024-37890",
+      "package": "ws",
+      "range": ">= 7.0.0, < 7.5.10",
+      "fixed": "7.5.10",
+      "severity": "high",
+      "updated": "2026-05-13T15:25:52Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-3h5v-q93c-6h6q",
+      "cve": "CVE-2024-37890",
+      "package": "ws",
+      "range": ">= 8.0.0, < 8.17.1",
+      "fixed": "8.17.1",
+      "severity": "high",
+      "updated": "2026-05-13T15:25:52Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-58qx-3vcg-4xpx",
+      "cve": "CVE-2026-45736",
+      "package": "ws",
+      "range": ">= 8.0.0, < 8.20.1",
+      "fixed": "8.20.1",
+      "severity": "medium",
+      "updated": "2026-05-18T19:02:42Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-5v72-xg48-5rpm",
+      "cve": null,
+      "package": "ws",
+      "range": ">= 0.6.0, < 1.1.5",
+      "fixed": "1.1.5",
+      "severity": "high",
+      "updated": "2026-07-17T18:28:07Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-5v72-xg48-5rpm",
+      "cve": null,
+      "package": "ws",
+      "range": ">= 2.0.0, < 3.3.1",
+      "fixed": "3.3.1",
+      "severity": "high",
+      "updated": "2026-07-17T18:28:07Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-6663-c963-2gqg",
+      "cve": "CVE-2016-10542",
+      "package": "ws",
+      "range": "< 1.1.1",
+      "fixed": "1.1.1",
+      "severity": "high",
+      "updated": "2023-01-09T05:02:43Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-6fc8-4gx4-v693",
+      "cve": "CVE-2021-32640",
+      "package": "ws",
+      "range": ">= 5.0.0, < 5.2.3",
+      "fixed": "5.2.3",
+      "severity": "medium",
+      "updated": "2023-02-03T05:02:42Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-6fc8-4gx4-v693",
+      "cve": "CVE-2021-32640",
+      "package": "ws",
+      "range": ">= 6.0.0, < 6.2.2",
+      "fixed": "6.2.2",
+      "severity": "medium",
+      "updated": "2023-02-03T05:02:42Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-6fc8-4gx4-v693",
+      "cve": "CVE-2021-32640",
+      "package": "ws",
+      "range": ">= 7.0.0, < 7.4.6",
+      "fixed": "7.4.6",
+      "severity": "medium",
+      "updated": "2023-02-03T05:02:42Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-96hv-2xvq-fx4p",
+      "cve": "CVE-2026-48779",
+      "package": "ws",
+      "range": ">= 1.1.0, < 5.2.5",
+      "fixed": "5.2.5",
+      "severity": "high",
+      "updated": "2026-07-13T15:31:39Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-96hv-2xvq-fx4p",
+      "cve": "CVE-2026-48779",
+      "package": "ws",
+      "range": ">= 6.0.0, < 6.2.4",
+      "fixed": "6.2.4",
+      "severity": "high",
+      "updated": "2026-07-13T15:31:39Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-96hv-2xvq-fx4p",
+      "cve": "CVE-2026-48779",
+      "package": "ws",
+      "range": ">= 7.0.0, < 7.5.11",
+      "fixed": "7.5.11",
+      "severity": "high",
+      "updated": "2026-07-13T15:31:39Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-96hv-2xvq-fx4p",
+      "cve": "CVE-2026-48779",
+      "package": "ws",
+      "range": ">= 8.0.0, < 8.21.0",
+      "fixed": "8.21.0",
+      "severity": "high",
+      "updated": "2026-07-13T15:31:39Z",
+      "withdrawn": null
+    }
+  ]
+}

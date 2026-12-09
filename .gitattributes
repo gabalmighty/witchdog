@@ -1,0 +1,9 @@
+# Signed intel bundle files are digested byte-for-byte (after LF
+# normalization in tools/intel_bundle.py). Prevent Git line-ending
+# conversion from altering working-tree bytes on any platform.
+data/intel/latest.json binary
+data/intel/npm-advisories.json binary
+data/intel/epss.json binary
+data/intel/bundle-manifest.json binary
+data/intel/bundle-manifest.sig binary
+data/intel/campaigns/developer-supply-chain-2026.json binary

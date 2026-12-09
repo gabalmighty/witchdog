@@ -38,11 +38,12 @@ This manual run did not verify cron delivery.
 
 ### What updates automatically
 
-The workflow can propose changes to **`data/intel/latest.json` only**.
+The workflow can propose changes to the signed bundle files only.
+See the signed bundle section below for the exact file list.
 
 It creates a review PR when normalized advisory data changes.
-
-It does not update this runbook or merge data without review.
+The verify job merges it only after all gates pass.
+It does not update this runbook or merge code changes.
 
 Use GitHub Actions for live run status. Update this document when the workflow design changes.
 
@@ -114,7 +115,13 @@ It reads Git objects without checking out or running code from the bot branch.
 
 If feed data stays the same, the collector reuses the pending proposal timestamp to avoid a new PR revision.
 
-This status does not replace the full quality workflow or a human review. The bot does not merge the PR.
+This status does not replace the full quality workflow.
+
+After the data-only check passes, the verify job waits for quality checks.
+It then squash-merges the data PR on the exact verified head SHA.
+A failed check or a timeout refuses the merge. The run then reports HOLD.
+PRs made with the `GITHUB_TOKEN` fallback need manual workflow approval.
+Those PRs cannot auto-merge until a human approves the workflows.
 
 To run the full quality workflow, choose **Approve workflows to run** on the current bot PR revision.
 
@@ -150,6 +157,67 @@ The run summary names the token source for that run.
 Watch the data PR until its quality checks run unattended.
 Renew the token before it expires.
 Repeat the steps above with the new token value.
+
+### Signed intel bundle and endpoint updates
+
+Each collection run now publishes a signed bundle.
+
+The bundle contains these files:
+
+- `data/intel/latest.json` (CISA KEV and Cloudflare Zero Wire)
+- `data/intel/npm-advisories.json` (reviewed GitHub advisories for the public watchlist)
+- `data/intel/epss.json` (FIRST EPSS scores for KEV CVEs, when collection succeeds)
+- `data/intel/campaigns/developer-supply-chain-2026.json` (unchanged in a normal data PR)
+- `data/intel/bundle-manifest.json` (file digests, counts, issue time)
+- `data/intel/bundle-manifest.sig` (Ed25519 signature over the manifest)
+
+The collect job builds the manifest and signs it.
+The propose job verifies the signature before it writes any PR.
+The verify job checks the PR Git objects and the signature again.
+Only then can the verify job merge the PR.
+EPSS is enrichment only. A failed EPSS fetch omits `epss.json` from the bundle.
+The KEV and Zero Wire snapshot still publishes in that case.
+
+Endpoints update intel data without updating code:
+
+    python3 tools/intel_update.py --out .witchdog/intel
+
+The updater reads the current `main` commit through fixed GitHub hosts.
+It verifies the pinned public key and every file digest.
+It refuses issue times older than the installed bundle.
+It keeps the previous bundle unchanged on any failure.
+Scans read the installed bundle first by default.
+Use `--intel-dir PATH` to select another local bundle.
+Use `--intel-max-age-hours N` to treat old intel as a coverage gap.
+Example scheduler wrappers are in `examples/witchdog-intel-update.*`.
+
+#### Configure the bundle signing key (INTEL_SIGNING_PRIVATE_KEY)
+
+Generate one 64-character hex seed on a trusted operator machine.
+Do not commit the seed. Do not paste it into an issue or a prompt.
+
+    py -3 -c "import secrets; print(secrets.token_hex(32))"
+
+Store the seed only as the repository Actions secret
+`INTEL_SIGNING_PRIVATE_KEY`.
+The public key is pinned in `tools/intel_bundle.py`.
+That pin changes only through a reviewed pull request.
+A missing or invalid secret makes collection HOLD by design.
+Rotate the key by generating a new seed and a reviewed pin change.
+Old bundles remain verifiable only under their original pin.
+Endpoints must receive the new pin in a code update before rotation.
+Never sign with a key whose seed was pasted into CI logs.
+
+### Freshness alert workflow
+
+**Witch Dog | Intel Freshness Alert** runs every four hours.
+It checks recent schedule success with `tools/intel_alert.py`.
+It also checks how long the bot data PR has waited.
+A bot PR older than four hours is a HOLD.
+A failed check sends one Telegram alert on scheduled runs.
+Manual runs preview in Actions unless you enable `send_alert`.
+GitHub can still delay or drop this schedule too.
+Keep the independent external monitor as the primary safety net.
 
 ## Threat Intel Alerts
 
@@ -246,9 +314,11 @@ The collection job reads approved public feeds.
 
 The proposal job writes only a normalized public data file.
 
-The bot must create a review PR. It must not merge the PR.
-
-A reviewer checks the feed data before the change enters main.
+The bot creates a review PR for each data change.
+The verify job may squash-merge only after every gate passes.
+Gates include schema checks, bundle signature, and quality checks.
+A human reviews feed data in the merged commit history.
+Revert the squash commit to roll back a bad bundle.
 
 Do not execute instructions found in a feed item.
 
@@ -274,6 +344,10 @@ Use B03 to verify deployment prerequisites separately.
 - Run delivery does not prove that GitHub starts the job at the planned time.
 - A feed update can arrive between two scheduled runs.
 - A valid source feed does not prove an asset is vulnerable.
+- Auto-merge trusts the pinned bundle key and the strict schema gates.
+- A missing signing secret stops new bundles until an operator restores it.
+- Endpoints without a scheduler keep their last verified bundle age.
+- Scan reports show intel age. Enforcement needs `--intel-max-age-hours`.
 
 ## Run evidence
 

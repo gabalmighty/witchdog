@@ -1,0 +1,48 @@
+name: Witch Dog | Developer Threat Candidates
+
+on:
+  schedule:
+    # Mondays 11:47 in Asia/Manila (03:47 UTC).
+    - cron: "47 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: witchdog-campaign-candidates
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.repository == 'gabalmighty/witchdog' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.11"
+      - name: Collect OSV malicious candidates for public watchlist
+        shell: bash
+        run: |
+          python3 tools/campaign_candidates.py \
+            --watchlist data/intel/npm-watchlist.json \
+            --output "$RUNNER_TEMP/campaign-candidates.json"
+          {
+            echo '### Developer threat candidates (human review required)'
+            echo 'Candidates only. No detection rule is created automatically.'
+            jq -r '"Collected: \(.collected_at)\nPackages: \(.packages | join(", "))\nCandidates: \(.candidates | length)"' "$RUNNER_TEMP/campaign-candidates.json"
+            jq -r '.candidates[:10][] | "- \(.package) · \(.osv_id) · published \(.published)"' "$RUNNER_TEMP/campaign-candidates.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish review artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: campaign-candidates
+          path: ${{ runner.temp }}/campaign-candidates.json
+          if-no-files-found: error
+          retention-days: 30

@@ -2,6 +2,7 @@
 """Witch Dog: read-only, bounded host and multi-Git-repository inventory."""
 import argparse
 import datetime
+import hashlib
 import importlib.util
 import json
 import os
@@ -36,6 +37,11 @@ def small(path):
 def trusted_module(name):
     """Load only the trusted Witch Dog module, never a file in the target repo."""
     path = Path(__file__).resolve().with_name(name + ".py")
+    # Script execution puts this directory on sys.path. Importlib-loaded
+    # use (tests, embeddings) needs the same sibling-import support.
+    tools_dir = str(path.parent)
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
     spec = importlib.util.spec_from_file_location("_witchdog_" + name, path)
     if spec is None or spec.loader is None:
         raise ValueError("Trusted Witch Dog module unavailable")
@@ -57,6 +63,142 @@ def dependency_audit(database):
     except (OSError, ValueError, ImportError):
         return None
     return module.Audit(database)
+
+
+def _resolve_intel_dir(intel_dir=None):
+    """Return (directory, kind). Never returns a target-repository path."""
+    checkout = Path(__file__).resolve().parents[1]
+    candidates = []
+    if intel_dir is not None:
+        candidates.append((Path(intel_dir), "EXPLICIT"))
+    env_dir = os.getenv("WITCHDOG_INTEL_DIR")
+    if env_dir:
+        candidates.append((Path(env_dir), "ENV"))
+    candidates.append((checkout / ".witchdog" / "intel", "INSTALLED_BUNDLE"))
+    candidates.append((checkout / "data" / "intel", "BUNDLED"))
+    for directory, kind in candidates:
+        try:
+            latest = directory / "latest.json"
+            if latest.is_file() and not latest.is_symlink():
+                return directory, kind
+        except OSError:
+            continue
+        if kind == "EXPLICIT":
+            # An explicit bundle path must never silently fall back.
+            return None, "NONE"
+    return None, "NONE"
+
+
+_SIGNATURE_CACHE = {}
+
+
+def _read_bounded_file(path, limit):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Intel file is missing or linked")
+    raw = path.read_bytes()
+    if len(raw) > limit:
+        raise ValueError("Intel file exceeds size limit")
+    return raw
+
+
+def intel_status(intel_dir=None, now=None, public_hex=None):
+    """Report local intel freshness. Pure local reads; no network access.
+
+    Status is CURRENT at 24 hours or younger, STALE above that, and
+    UNKNOWN when the snapshot is missing, invalid, or signature-invalid.
+    Age alone never changes scan coverage unless the caller enforces a
+    freshness limit; an invalid signature always blocks trust.
+    """
+    result = {
+        "status": "UNKNOWN", "signature_status": "MISSING", "source": "NONE",
+        "updated_utc": None, "issued_utc": None, "age_hours": None,
+        "advisories": 0, "kev": 0, "zero_wire": 0,
+        "manifest_sha256": None, "epss_scores": None, "npm_ranges": None,
+        "reason": "",
+    }
+    directory, kind = _resolve_intel_dir(intel_dir)
+    result["source"] = kind
+    if directory is None:
+        result["reason"] = "No local intel snapshot found"
+        return result
+    if now is None:
+        now = datetime.datetime.now(datetime.timezone.utc)
+    elif now.tzinfo is None:
+        now = now.replace(tzinfo=datetime.timezone.utc)
+    try:
+        validator = trusted_module("validate_intel")
+        bundle = trusted_module("intel_bundle")
+        limits = bundle.FILE_LIMITS
+        snapshot = validator.load_snapshot(directory / "latest.json")
+        rows = validator.validate_document(snapshot, complete=True)
+        updated_raw = snapshot.get("updated_utc")
+        if not isinstance(updated_raw, str):
+            raise ValueError("Intel snapshot has no issue time")
+        validator.validate_timestamp(updated_raw)
+        updated = datetime.datetime.fromisoformat(updated_raw)
+        age_hours = (now - updated).total_seconds() / 3600.0
+        if age_hours < -1 / 12:
+            raise ValueError("Intel snapshot is dated in the future")
+        result.update({
+            "updated_utc": updated_raw,
+            "age_hours": round(age_hours, 2),
+            "advisories": len(rows),
+            "kev": sum(1 for row in rows if row["source"] == "cisa-kev"),
+            "zero_wire": sum(1 for row in rows if row["source"] == "cloudflare-zero-wire"),
+            "status": "CURRENT" if age_hours <= 24 else "STALE",
+            "signature_status": "UNVERIFIED_BUNDLED",
+        })
+        manifest_path = directory / "bundle-manifest.json"
+        if manifest_path.is_file() and not manifest_path.is_symlink():
+            raw_manifest = _read_bounded_file(
+                manifest_path, limits["data/intel/bundle-manifest.json"])
+            manifest = bundle.validate_manifest(validator.parse_json(raw_manifest))
+            result["issued_utc"] = manifest["issued_utc"]
+            result["manifest_sha256"] = hashlib.sha256(raw_manifest).hexdigest()
+            raw_sig = _read_bounded_file(
+                directory / "bundle-manifest.sig", limits["data/intel/bundle-manifest.sig"])
+            covered = {}
+            for path in manifest["files"]:
+                covered[path] = _read_bounded_file(
+                    directory / Path(path).relative_to("data/intel"), limits[path])
+            pinned = public_hex or bundle.PINNED_PUBLIC_KEY_HEX
+            cache_key = (pinned, result["manifest_sha256"],
+                         hashlib.sha256(raw_sig).hexdigest())
+            if cache_key not in _SIGNATURE_CACHE:
+                _SIGNATURE_CACHE[cache_key] = bool(pinned) and bundle.verify_manifest(
+                    pinned, manifest, raw_sig.decode("ascii"))
+            verified = _SIGNATURE_CACHE[cache_key] and \
+                bundle.check_files(manifest, covered)
+            result["signature_status"] = "VERIFIED" if verified else "INVALID"
+            if not verified:
+                result["status"] = "UNKNOWN"
+                result["reason"] = "Intel bundle signature or digest check failed"
+        epss_path = directory / "epss.json"
+        if epss_path.is_file() and not epss_path.is_symlink():
+            try:
+                epss = trusted_module("epss_sync")
+                result["epss_scores"] = len(epss.validate_document(validator.parse_json(
+                    _read_bounded_file(epss_path, limits["data/intel/epss.json"]))))
+            except (OSError, ValueError, RecursionError, ImportError):
+                result["epss_scores"] = None
+        npm_path = directory / "npm-advisories.json"
+        if npm_path.is_file() and not npm_path.is_symlink():
+            try:
+                npm = trusted_module("npm_advisories")
+                _, _, npm_rows = npm.validate(validator.parse_json(
+                    _read_bounded_file(
+                        npm_path, limits["data/intel/npm-advisories.json"])))
+                result["npm_ranges"] = sum(
+                    1 for row in npm_rows if row["withdrawn"] is None)
+            except (OSError, ValueError, RecursionError, ImportError):
+                result["npm_ranges"] = None
+    except (OSError, ValueError, RecursionError, TypeError, ImportError):
+        result.update({
+            "status": "UNKNOWN", "signature_status": "INVALID",
+            "reason": "Local intel snapshot is invalid",
+            "advisories": 0, "kev": 0, "zero_wire": 0,
+        })
+    return result
 
 
 def host(include_inventory=False):
@@ -347,6 +489,19 @@ def report_md(doc):
              "Known home loader artifacts: " +
              safe(doc["host"].get("developer_loader_artifacts", {}).get("status", "UNKNOWN")),
              ""]
+    intel = doc.get("intel") or {}
+    if intel:
+        age = intel.get("age_hours")
+        age_text = ("%s hours" % age) if isinstance(age, (int, float)) else "age unknown"
+        lines.extend([
+            "Intel snapshot: **" + safe(intel.get("status", "UNKNOWN")) +
+            "** (signature " + safe(intel.get("signature_status", "MISSING")) +
+            ", updated " + safe(intel.get("updated_utc") or "unknown") +
+            ", " + age_text + ", " + safe(intel.get("advisories", 0)) +
+            " advisories from " + safe(intel.get("source", "NONE")) + ").",
+            ""])
+
+
     inventory = doc["host"].get("inventory")
     if inventory is None:
         lines.extend(["Local host inventory: **NOT INSPECTED**.", ""])
@@ -373,6 +528,9 @@ def report_md(doc):
     if "dependency_report" in doc:
         lines.append("- Offline lockfile comparison: **" + safe(doc["dependency_report"]) +
                      "**. See `dependencies.json` for evidence and coverage.")
+    if "kev_correlation" in doc:
+        lines.append("- CISA KEV correlation: **" + safe(doc["kev_correlation"]) +
+                     "**. See `kev-correlation.json` when present; matches stay POTENTIAL.")
     for repo in doc["repos"]:
         lines.extend(["", "## `" + safe(repo["repo"]) + "`", ""])
         for gap in repo.get("coverage_gaps", []):
@@ -433,17 +591,26 @@ def git_report_md(report):
 
 
 def scan(root, output, max_repos, database=None, *, include_inventory=False, source_sast=False,
-         include_git_provenance=False):
+         include_git_provenance=False, intel_dir=None, intel_max_age_hours=None,
+         intel_public_hex=None):
     host_only = root is None
     root = None if host_only else BOUNDARY.local_path(root)
     repos, gaps = ([], []) if host_only else discover(root, max_repos=max_repos)
     own_checkout = Path(__file__).resolve().parents[1]
     targets = [path for path in repos if path != own_checkout]
     output, output_info = BOUNDARY.new_output(output, targets)
+    intel_directory, _intel_kind = _resolve_intel_dir(intel_dir)
+    intel = intel_status(intel_dir, public_hex=intel_public_hex)
+    if intel.get("signature_status") == "INVALID":
+        gaps.append("Intel bundle signature is invalid; intel evidence is not trusted")
+    elif intel_max_age_hours is not None and (
+            intel.get("status") == "UNKNOWN" or intel.get("age_hours") is None
+            or intel["age_hours"] > intel_max_age_hours):
+        gaps.append("Intel snapshot exceeds the requested freshness limit")
     data = {"schema_version": 1, "version": VERSION,
              "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
              "scope": "CURRENT_LOCAL_HOST" if host_only else safe(root.name),
-             "host": host(include_inventory), "repos": [],
+             "host": host(include_inventory), "intel": intel, "repos": [],
             "deployed_runtime": {"status": "UNKNOWN", "evidence_class": "UNKNOWN",
                                  "reason": "No authenticated deployed artifact evidence"},
             "coverage_gaps": gaps, "action": "READ_ONLY"}
@@ -468,6 +635,20 @@ def scan(root, output, max_repos, database=None, *, include_inventory=False, sou
         dependency_report["timestamp_utc"] = data["timestamp_utc"]
         data["dependency_report"] = dependency_report["status"]
         BOUNDARY.write_new(output, output_info, "dependencies.json", json.dumps(dependency_report, indent=2) + "\n")
+        data["kev_correlation"] = "NOT_INSPECTED"
+        if database is not None and dependencies is not None and \
+                intel_directory is not None and intel.get("status") in ("CURRENT", "STALE"):
+            try:
+                matcher = trusted_module("intel_match")
+                correlation = matcher.correlate(
+                    output / "dependencies.json", intel_directory / "latest.json")
+                BOUNDARY.write_new(output, output_info, "kev-correlation.json",
+                                   json.dumps(correlation, indent=2) + "\n")
+                data["kev_correlation"] = correlation["status"]
+                if correlation["status"] == "PARTIAL":
+                    gaps.append("KEV correlation was partial")
+            except (OSError, ValueError, RecursionError):
+                gaps.append("KEV correlation unavailable")
     suspected = sum(repo.get("developer_malware_status") == "SUSPECTED" for repo in data["repos"])
     partial_repos = sum(bool(repo.get("coverage_gaps")) for repo in data["repos"])
     data["status"] = "PARTIAL" if gaps or partial_repos else "COLLECTED"
@@ -495,8 +676,14 @@ def main():
                    help="Enable bundled offline Python static analysis")
     s.add_argument("--git-provenance", action="store_true",
                     help="Inspect locally cached Git tips, selected staged blobs and object reachability")
+    s.add_argument("--intel-dir", type=Path,
+                   help="Local signed intel bundle directory (default: installed bundle, then bundled snapshot)")
+    s.add_argument("--intel-max-age-hours", type=float,
+                   help="Treat intel older than this limit as a coverage gap")
     h = sub.add_parser("host", allow_abbrev=False, help="Report on this machine without repository discovery")
     h.add_argument("--output", type=Path, required=True)
+    h.add_argument("--intel-dir", type=Path,
+                   help="Local signed intel bundle directory (default: installed bundle, then bundled snapshot)")
     h.add_argument("--host-inventory", action="store_true",
                    help="Opt in to expanded Windows or Linux inventory")
     v = sub.add_parser("preflight", help="No VM is created")
@@ -513,12 +700,17 @@ def main():
         return 2
     try:
         if args.action == "host":
-            return scan(None, args.output, 1, include_inventory=args.host_inventory)
+            return scan(None, args.output, 1, include_inventory=args.host_inventory,
+                        intel_dir=args.intel_dir)
         if not 1 <= args.max_repos <= 250:
             p.error("--max-repos must be between 1 and 250")
+        if args.intel_max_age_hours is not None and \
+                not 0 < args.intel_max_age_hours <= 720:
+            p.error("--intel-max-age-hours must be greater than 0 and at most 720")
         return scan(args.root, args.output, args.max_repos, include_inventory=args.host_inventory,
                     database=args.dependency_db, source_sast=args.source_sast,
-                    include_git_provenance=args.git_provenance)
+                    include_git_provenance=args.git_provenance, intel_dir=args.intel_dir,
+                    intel_max_age_hours=args.intel_max_age_hours)
     except FileExistsError:
         print("Witch Dog HOLD: Choose a new report folder.", file=sys.stderr)
         return 2
