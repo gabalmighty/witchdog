@@ -22681,6 +22681,20 @@
       "vendor": "Apache"
     },
     {
+      "cve": "CVE-2026-131530",
+      "due_date": "2026-12-12",
+      "id": "cisa-kev:CVE-2026-131530",
+      "product": "Secure Email Gateway",
+      "published": "2026-12-09",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Cisco AsyncOS Software for Cisco Secure Email Gateway contains an improper neutralization of directives in dynamically evaluated code vulnerability in the Anti-Spam engine's email-header parsing logic. An unauthenticated",
+      "title": "Cisco Secure Email Gateway Improper Neutralization of Directives in Dynamically Evaluated Code Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Cisco"
+    },
+    {
       "cve": "CVE-2026-131914",
       "due_date": "2026-11-27",
       "id": "cisa-kev:CVE-2026-131914",
@@ -22877,6 +22891,34 @@
       "vendor": "Microsoft"
     },
     {
+      "cve": "CVE-2026-142748",
+      "due_date": "2026-12-12",
+      "id": "cisa-kev:CVE-2026-142748",
+      "product": ".NET Framework",
+      "published": "2026-12-09",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Microsoft .NET Framework contains a code injection vulnerability in the ASP.NET dynamic compilation pipeline that allows an unauthenticated attacker to execute arbitrary code via a specially crafted HTTP request path pro",
+      "title": "Microsoft .NET Framework Code Injection Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Microsoft"
+    },
+    {
+      "cve": "CVE-2026-144435",
+      "due_date": "2026-12-23",
+      "id": "cisa-kev:CVE-2026-144435",
+      "product": "AI Guardrails and Red Team",
+      "published": "2026-12-09",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "F5 AI Guardrails and F5 AI Red Team contains a server-side request forgery vulnerability. When configured with the non-default CAI_MODERATOR_ALLOW_WORKFLOW_PRIVATE_URL setting enabled, an authenticated attacker with high",
+      "title": "F5 AI Guardrails and Red Team Server-Side Request Forgery Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "F5"
+    },
+    {
       "cve": "CVE-2026-145693",
       "due_date": "2026-12-10",
       "id": "cisa-kev:CVE-2026-145693",
@@ -22889,6 +22931,20 @@
       "title": "Microsoft Exchange Server Improper Neutralization of Input During Web Page Generation (Cross-site Scripting) Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Microsoft"
+    },
+    {
+      "cve": "CVE-2026-145717",
+      "due_date": "2026-12-12",
+      "id": "cisa-kev:CVE-2026-145717",
+      "product": "BIG-IP APM",
+      "published": "2026-12-09",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "F5 BIG-IP Access Policy Manager (APM) contains an improper neutralization of directives in dynamically evaluated code vulnerability when APM is provisioned and a Virtual Desktop Infrastructure (VDI) profile is configured",
+      "title": "F5 BIG-IP APM Improper Neutralization of Directives in Dynamically Evaluated Code ('Eval Injection') Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "F5"
     },
     {
       "cve": "CVE-2026-15409",
@@ -25551,5 +25607,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-09T16:28:48+00:00"
+  "updated_utc": "2026-12-09T18:46:05+00:00"
 }
