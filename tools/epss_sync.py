@@ -84,19 +84,37 @@ def parse_epss_gzip(raw, wanted):
         return parse_epss_lines(stream, wanted)
 
 
-def fetch_scores(wanted):
+def _dated_url(day):
+    return ("https://epss.cyberinformational.org/api/v1/"
+            f"epss_data_{day.isoformat()}.csv.gz")
+
+
+def _fetch_one(url, wanted):
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
             raise ValueError("Unexpected EPSS redirect; review manually")
 
     opener = urllib.request.build_opener(NoRedirect)
     request = urllib.request.Request(
-        EPSS_URL, headers={"User-Agent": "WitchDog/0.1 epss-enrichment"})
+        url, headers={"User-Agent": "WitchDog/0.1 epss-enrichment"})
     with opener.open(request, timeout=60) as response:
         if response.status != 200:
             raise ValueError("EPSS HTTP status was not 200")
         with gzip.GzipFile(fileobj=response) as stream:
             return parse_epss_lines(stream, wanted)
+
+
+def fetch_scores(wanted, today=None):
+    if today is None:
+        today = dt.datetime.now(dt.timezone.utc).date()
+    urls = [EPSS_URL, _dated_url(today), _dated_url(today - dt.timedelta(days=1))]
+    last = None
+    for url in urls:
+        try:
+            return _fetch_one(url, wanted)
+        except (OSError, ValueError, http.client.HTTPException, EOFError) as exc:
+            last = exc
+    raise ValueError("EPSS sources unavailable") from last
 
 
 def validate_document(document):
@@ -131,6 +149,26 @@ def validate_document(document):
     return rows
 
 
+def empty_document():
+    """A valid EPSS document with zero scores (enrichment unavailable)."""
+    return {
+        "schema_version": 1,
+        "source": EPSS_URL,
+        "collected_at": dt.datetime.now(dt.timezone.utc)
+            .replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "scores": [],
+    }
+
+
+def write_empty(output):
+    result = empty_document()
+    validate_document(result)
+    payload = (json.dumps(result, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    with Path(output).open("xb") as stream:
+        stream.write(payload)
+    return result
+
+
 def collect(latest_path, output):
     from validate_intel import load_snapshot, validate_document as validate_latest
     document = load_snapshot(Path(latest_path))
@@ -163,6 +201,8 @@ def main(argv=None):
     make = commands.add_parser("collect")
     make.add_argument("--latest", type=Path, required=True)
     make.add_argument("--output", type=Path, required=True)
+    make.add_argument("--empty-on-failure", action="store_true",
+                      help="Write a valid zero-score document instead of failing")
     check = commands.add_parser("validate")
     check.add_argument("--file", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -175,9 +215,19 @@ def main(argv=None):
         rows = validate_document(json.loads(raw.decode("utf-8")))
         print(f"Validated {len(rows)} EPSS scores")
         return 0
-    except (OSError, ValueError, http.client.HTTPException, RecursionError):
-        print("Witch Dog EPSS HOLD: source or EPSS document is invalid",
-              file=sys.stderr)
+    except (OSError, ValueError, http.client.HTTPException, RecursionError) as exc:
+        if args.command == "collect" and getattr(args, "empty_on_failure", False):
+            try:
+                write_empty(args.output)
+            except (OSError, ValueError):
+                pass
+            else:
+                print("Witch Dog EPSS warning: enrichment unavailable; "
+                      "wrote zero-score document", file=sys.stderr)
+                return 0
+        detail = str(exc) if isinstance(exc, ValueError) and 0 < len(str(exc)) <= 120 \
+            else type(exc).__name__
+        print(f"Witch Dog EPSS HOLD: {detail}", file=sys.stderr)
         return 2
 
 

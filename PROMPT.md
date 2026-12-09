@@ -13,6 +13,7 @@ Audit approved local hosts and Git repositories. Find risks and propose verified
 - Developer malware policy: checklists/developer-malware-v1.md.
 - Public malware reference: data/intel/campaigns/developer-supply-chain-2026.json.
 - Intelligence: data/intel/latest.json, if available.
+- Installed bundle: .witchdog/intel, updated by tools/intel_update.py.
 - Mode: AUDIT by default.
 
 ## SCOPE
@@ -28,19 +29,24 @@ Do not infer the running application from a source manifest.
 1. Read AGENTS.md and the security checklists.
 2. Detect the operating system and available tools.
 3. Identify Git roots under the approved folder.
-4. Run the deterministic scanner, including controls M01–M09.
-5. Inspect its private report and coverage gaps.
-6. Match relevant advisories to each resolved dependency.
-7. Check vendor backports and exploit prerequisites.
-8. Review backend routes, roles, and object or tenant access.
-9. Compare protected routes with generic and legacy routes.
-10. Review token trust between connected services.
-11. Check secrets, install scripts, Git hooks, and CI rules.
+4. Update the signed intel bundle from the trusted checkout.
+   Command: python3 tools/intel_update.py --out .witchdog/intel
+   This updates data only. It never updates Witch Dog code.
+5. Run the deterministic scanner, including controls M01–M09.
+6. Inspect its private report and coverage gaps.
+   Record the intel status. Treat STALE or UNKNOWN intel as a gap.
+7. Match relevant advisories to each resolved dependency.
+8. Check vendor backports and exploit prerequisites.
+9. Review backend routes, roles, and object or tenant access.
+10. Compare protected routes with generic and legacy routes.
+11. Review token trust between connected services.
+12. Check secrets, install scripts, Git hooks, and CI rules.
     Use the optional E01 scanner only with approval for an isolated local copy.
     Follow the [E01 limits and report rules](docs/secret-scanning.md).
-12. Rank findings by verified impact and exposure.
-13. Record missing evidence as UNKNOWN.
-14. Prepare a fix and regression plan.
+13. Rank findings by verified impact and exposure.
+14. Record missing evidence as UNKNOWN.
+15. Emit a heartbeat receipt if fleet enrollment is configured.
+16. Prepare a fix and regression plan.
 
 Linux command:
 
@@ -91,7 +97,7 @@ Do not report a control as PASS because its test was not run.
 
 ## OUTPUT
 
-Return the host classification and each repository tested.
+Return the host classification, intel status, and each repository tested.
 
 For each finding, give the control, evidence class, affected path, and risk.
 

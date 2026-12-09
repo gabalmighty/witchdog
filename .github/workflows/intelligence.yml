@@ -83,11 +83,9 @@ jobs:
         shell: bash
         run: |
           rm -f data/intel/epss.json
-          if ! python tools/epss_sync.py collect \
-              --latest data/intel/latest.json --output data/intel/epss.json; then
-            echo "::warning title=EPSS unavailable::Bundle will omit EPSS scores this run. KEV and Zero Wire collection is unaffected."
-            rm -f data/intel/epss.json
-          fi
+          python tools/epss_sync.py collect \
+            --latest data/intel/latest.json --output data/intel/epss.json \
+            --empty-on-failure
       - name: Check bundle signing key
         env:
           INTEL_SIGNING_KEY_PRESENT: ${{ secrets.INTEL_SIGNING_PRIVATE_KEY != '' }}

@@ -219,6 +219,21 @@ The check reports silent hosts and stale intel.
 Default limits are 48 hours of silence and 24 hours of intel age.
 Wrappers are in `examples/witchdog-heartbeat.*`.
 
+### Enrol an endpoint with a coding agent
+
+The scan prompts already carry this sequence for agents:
+
+1. Confirm the trusted checkout and the approved target host or VM.
+2. Run `tools/intel_update.py` from the trusted checkout.
+3. Run the deterministic scan on the host, VM guest, or repositories.
+4. Read the intel line in the private report.
+5. Emit a heartbeat receipt when fleet enrollment is configured.
+
+Installing a scheduler is a state change.
+The agent must ask the operator before it creates one.
+The operator chooses the schedule account and the receipts folder.
+Agents never update Witch Dog code through the intel path.
+
 ## Protect CI
 
 Do not combine a GitHub write token with untrusted PR execution.

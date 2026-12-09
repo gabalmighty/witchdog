@@ -41,6 +41,26 @@ class EpssTests(unittest.TestCase):
             epss_sync.parse_epss_lines(io.StringIO(bad).readlines(),
                                        {"CVE-2021-44228"})
 
+    def test_empty_document_is_valid_and_writable(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        document = epss_sync.empty_document()
+        self.assertEqual(epss_sync.validate_document(document), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "epss.json"
+            with mock.patch.object(epss_sync, "fetch_scores",
+                                   side_effect=ValueError("sources unavailable")):
+                code = epss_sync.main([
+                    "collect", "--latest",
+                    str(Path(__file__).resolve().parents[1]
+                        / "data/intel/latest.json"),
+                    "--output", str(output), "--empty-on-failure"])
+            self.assertEqual(code, 0)
+            written = json.loads(output.read_text())
+            self.assertEqual(written["scores"], [])
+
     def test_document_round_trip_and_tamper(self):
         document = {
             "schema_version": 1,
