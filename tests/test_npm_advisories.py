@@ -1,11 +1,14 @@
 """Regression for the reviewed ws advisory and fail-closed offline matching."""
 
 import datetime as dt
+import email.message
 import json
+import os
 from pathlib import Path
 import sys
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import npm_advisories as npm
@@ -91,6 +94,67 @@ class NpmAdvisoryTests(unittest.TestCase):
             self.assertTrue(call.args[0].startswith(npm.API + "?"))
         self.assertIn("page=2", fetch.call_args_list[1].args[0])
         self.assertIn("is_withdrawn=true", fetch.call_args_list[2].args[0])
+
+    def test_fetch_retries_rate_limit_and_sends_token_only_to_advisory_api(self):
+        class Response:
+            headers = {"Link": ""}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, limit=-1):
+                return b"[]"
+
+        class Opener:
+            def __init__(self, outcomes):
+                self.outcomes = list(outcomes)
+                self.requests = []
+
+            def open(self, request, timeout=None):
+                self.requests.append(request)
+                outcome = self.outcomes.pop(0)
+                if isinstance(outcome, BaseException):
+                    raise outcome
+                return outcome
+
+        def rate_limited():
+            headers = email.message.Message()
+            headers["Retry-After"] = "1"
+            return HTTPError(npm.API, 403, "Forbidden", headers, None)
+
+        opener = Opener([rate_limited(), rate_limited(), Response()])
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "test-token-value"}), \
+                patch.object(npm, "build_opener", return_value=opener), \
+                patch.object(npm.time, "sleep", lambda delay: None):
+            data, _ = npm.fetch(npm.API + "?ecosystem=npm")
+        self.assertEqual(data, [])
+        self.assertEqual(len(opener.requests), 3)
+        for request in opener.requests:
+            self.assertEqual(request.get_header("Authorization"), "Bearer test-token-value")
+
+        opener = Opener([Response()])
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "test-token-value"}), \
+                patch.object(npm, "build_opener", return_value=opener):
+            npm.fetch("https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/x.json")
+        self.assertIsNone(opener.requests[0].get_header("Authorization"))
+
+    def test_fetch_non_retryable_http_status_fails_with_status(self):
+        class Opener:
+            calls = 0
+
+            def open(self, request, timeout=None):
+                self.calls += 1
+                raise HTTPError(request.full_url, 404, "Not Found", email.message.Message(), None)
+
+        opener = Opener()
+        with patch.object(npm, "build_opener", return_value=opener), \
+                patch.object(npm.time, "sleep", lambda delay: None):
+            with self.assertRaisesRegex(ValueError, "HTTP 404"):
+                npm.fetch(npm.API + "?ecosystem=npm")
+        self.assertEqual(opener.calls, 1)
 
     def test_pagination_bound_holds_and_duplicate_rows_are_rejected(self):
         with patch.object(npm, "fetch", return_value=([advisory()], 'rel="next"')):

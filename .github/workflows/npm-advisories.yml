@@ -23,6 +23,12 @@ jobs:
           persist-credentials: false
       - name: Collect reviewed advisories for the public watchlist
         shell: bash
+        env:
+          # Authenticated GitHub API requests get the higher per-token rate limit.
+          # Unauthenticated calls share the hosted runner egress IP limit (60/hour)
+          # and fail intermittently with HTTP 403. Contents: read is enough for the
+          # public advisories endpoint.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           snapshot="$RUNNER_TEMP/npm-advisories.json"
           python3 tools/npm_advisories.py collect \

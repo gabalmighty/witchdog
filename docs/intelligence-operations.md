@@ -120,6 +120,37 @@ To run the full quality workflow, choose **Approve workflows to run** on the cur
 
 After a change to the feed workflow, confirm that the status appears on the PR's current head.
 
+### Configure the data PR token (WITCHDOG_PAT)
+
+The proposal job prefers a personal access token secret named `WITCHDOG_PAT`.
+The token makes the data PR run as the repository owner.
+Quality checks then run on that PR without manual approval.
+If the secret is absent, the job warns and falls back to `GITHUB_TOKEN`.
+The fallback still opens the data PR.
+That PR is authored by `github-actions[bot]`.
+Its quality checks then need manual workflow approval.
+A missing or expired secret must not fail the scheduled collection.
+
+1. Open GitHub token settings for your account.
+2. Create a fine-grained personal access token.
+3. Set the resource owner to your account.
+4. Give access to the `witchdog` repository only.
+5. Grant **Contents: read and write**.
+6. Grant **Pull requests: read and write**.
+7. Set an expiration date and note it in your calendar.
+8. Copy the token once, directly into GitHub.
+9. Open **Settings → Secrets and variables → Actions**.
+10. Add a repository secret named `WITCHDOG_PAT`.
+11. Paste the token as the secret value.
+12. Do not paste it into an issue, prompt, or workflow file.
+13. Open **Actions → Witch Dog | Feed Collection & Review PR**.
+14. Choose **Run workflow** on `main` to test the token.
+
+The run summary names the token source for that run.
+Watch the data PR until its quality checks run unattended.
+Renew the token before it expires.
+Repeat the steps above with the new token value.
+
 ## Threat Intel Alerts
 
 **Witch Dog | Threat Intel Alerts** runs when the published snapshot changes on `main`.
@@ -155,8 +186,10 @@ GitHub re-runs do not resend Telegram messages. Start a new manual run to send a
 
 ### Consulting Brief
 
-**Witch Dog | Consulting Brief** runs at 18:00 Manila time (10:00 UTC).
+**Witch Dog | Consulting Brief** starts at 18:23 Manila time (10:23 UTC).
 It compares Zero Wire items published on `main` at today's and yesterday's 18:00 cutoffs.
+It starts off the hour because GitHub delays top-of-hour schedules most.
+GitHub can still delay or drop any scheduled run.
 It sends only for new articles or articles with a changed headline or summary.
 Publication-date edits and tracking parameters alone do not count.
 A missed run is not replayed. This compares snapshots; it does not maintain a Telegram receipt history.
