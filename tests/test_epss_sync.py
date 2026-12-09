@@ -1,0 +1,59 @@
+"""FIRST EPSS collector parser and schema tests."""
+import gzip
+import io
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import epss_sync
+
+sys.path.pop(0)
+
+CSV = (
+    "# EPSS fixture\n"
+    "cve,epss,percentile,date\n"
+    "CVE-2021-44228,0.97573,0.99993,2026-12-09\n"
+    "CVE-2099-00001,0.10000,0.50000,2026-12-09\n"
+    "CVE-2017-0144,0.90000,0.99000,2026-12-09\n")
+
+
+class EpssTests(unittest.TestCase):
+    def test_parse_keeps_only_wanted_and_sorts(self):
+        rows = epss_sync.parse_epss_lines(
+            io.StringIO(CSV).readlines(), {"CVE-2021-44228", "CVE-2017-0144"})
+        self.assertEqual([row["cve"] for row in rows],
+                         ["CVE-2017-0144", "CVE-2021-44228"])
+        self.assertEqual(rows[1]["epss"], "0.97573")
+
+    def test_parse_gzip_fixture(self):
+        rows = epss_sync.parse_epss_gzip(
+            gzip.compress(CSV.encode()), {"CVE-2021-44228"})
+        self.assertEqual(len(rows), 1)
+
+    def test_conflict_and_bad_score_rejected(self):
+        duplicate = CSV + "CVE-2021-44228,0.10000,0.50000,2026-12-09\n"
+        with self.assertRaises(ValueError):
+            epss_sync.parse_epss_lines(io.StringIO(duplicate).readlines(),
+                                       {"CVE-2021-44228"})
+        bad = CSV.replace("0.97573", "1.50000")
+        with self.assertRaises(ValueError):
+            epss_sync.parse_epss_lines(io.StringIO(bad).readlines(),
+                                       {"CVE-2021-44228"})
+
+    def test_document_round_trip_and_tamper(self):
+        document = {
+            "schema_version": 1,
+            "source": epss_sync.EPSS_URL,
+            "collected_at": "2026-12-10T00:00:00Z",
+            "scores": [{"cve": "CVE-2021-44228", "epss": "0.97573",
+                        "percentile": "0.99993", "date": "2026-12-09"}],
+        }
+        self.assertEqual(len(epss_sync.validate_document(document)), 1)
+        document["scores"][0]["epss"] = "not-a-score"
+        with self.assertRaises(ValueError):
+            epss_sync.validate_document(document)
+
+
+if __name__ == "__main__":
+    unittest.main()

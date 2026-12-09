@@ -7,6 +7,13 @@ Each match is `SOURCE_DECLARED`. The running artifact, backports, and vulnerabil
 For reviewed GitHub npm ranges, use the separate [npm advisory matcher](npm-advisories.md).
 The instructions below apply to the original exact-version snapshot format.
 
+When you supply `--dependency-db`, the scan also correlates findings with CISA KEV.
+Correlation uses the signed intel bundle by default.
+It writes `kev-correlation.json` beside `dependencies.json`.
+Matches stay `POTENTIAL`. Verify prerequisites separately under B03.
+The signed bundle also carries the reviewed npm snapshot from CI.
+Endpoints receive that snapshot through `tools/intel_update.py`.
+
 ## Run the matcher
 
 Supply a reviewed local snapshot with `--dependency-db`.

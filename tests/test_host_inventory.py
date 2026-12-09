@@ -344,7 +344,8 @@ class ScannerIntegrationTests(unittest.TestCase):
                     self.assertEqual(scanner.main(), 0)
                 scan.assert_called_with(Path("fixtures"), Path("results"), 25,
                                         include_inventory=value, database=None, source_sast=False,
-                                        include_git_provenance=False)
+                                        include_git_provenance=False, intel_dir=None,
+                                        intel_max_age_hours=None)
             with (mock.patch.object(sys, "argv", command + ["--host-inv"]), redirect_stderr(io.StringIO()),
                   self.assertRaises(SystemExit) as error):
                 scanner.main()
@@ -370,6 +371,12 @@ class ScannerIntegrationTests(unittest.TestCase):
               mock.patch.object(scanner.shutil, "which", return_value=None),
               mock.patch.object(scanner, "developer_guard_module", return_value=guard),
               mock.patch.object(scanner, "dependency_audit", return_value=None),
+              mock.patch.object(scanner, "intel_status", return_value={
+                  "status": "CURRENT", "signature_status": "VERIFIED",
+                  "source": "BUNDLED", "updated_utc": "2026-12-10T00:00:00+00:00",
+                  "issued_utc": None, "age_hours": 1.0, "advisories": 0,
+                  "kev": 0, "zero_wire": 0, "manifest_sha256": None,
+                  "epss_scores": None, "npm_ranges": None, "reason": ""}),
               mock.patch.object(scanner, "trusted_module", return_value=backend) as load_backend,
               mock.patch.object(scanner, "inspect", return_value=source),
               redirect_stdout(io.StringIO())):

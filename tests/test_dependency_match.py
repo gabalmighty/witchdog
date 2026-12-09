@@ -206,6 +206,12 @@ class DependencyTests(unittest.TestCase):
         now = datetime.datetime.combine(TODAY, datetime.time(), datetime.timezone.utc)
         with (mock.patch.object(matcher.datetime, "datetime", wraps=datetime.datetime) as clock,
               mock.patch.object(witchdog, "host", return_value={"system": "Fixture", "release": "1"}),
+              mock.patch.object(witchdog, "intel_status", return_value={
+                  "status": "CURRENT", "signature_status": "VERIFIED",
+                  "source": "BUNDLED", "updated_utc": "2026-12-02T00:00:00+00:00",
+                  "issued_utc": None, "age_hours": 1.0, "advisories": 0,
+                  "kev": 0, "zero_wire": 0, "manifest_sha256": None,
+                  "epss_scores": None, "npm_ranges": None, "reason": ""}),
               mock.patch.object(sys, "argv", cli + ["--dependency-db", str(DATABASE)])):
             clock.now.return_value = now
             self.assertEqual(witchdog.main(), 0)

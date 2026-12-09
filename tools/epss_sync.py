@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Collect FIRST EPSS scores for CVEs already in the KEV snapshot.
+
+Deterministic and bounded. EPSS is enrichment only: a missing or invalid
+EPSS file never blocks the KEV/Zero Wire snapshot. Scores are stored as
+the exact decimal strings published by FIRST.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import gzip
+import http.client
+import io
+import json
+import re
+import sys
+import urllib.request
+from pathlib import Path
+
+EPSS_URL = "https://epss.cyberinformational.org/api/v1/epss_data_current.csv.gz"
+CVE = re.compile(r"CVE-[0-9]{4}-[0-9]{4,12}")
+SCORE = re.compile(r"(?:0(?:\.[0-9]+)?|1(?:\.0+)?)")
+MAX_LINES = 2_000_000
+MAX_DECOMPRESSED = 128_000_000
+MAX_SCORES = 6_000
+MAX_LINE = 512
+ROW_KEYS = {"cve", "epss", "percentile", "date"}
+
+
+def _clean_line(raw):
+    if isinstance(raw, bytes):
+        text = raw.decode("ascii")
+    else:
+        text = str(raw)
+    return text.strip()
+
+
+def parse_epss_lines(lines, wanted):
+    """Parse EPSS CSV lines. Keep only wanted CVEs. Raise on conflicts."""
+    rows = {}
+    seen_header = False
+    total = 0
+    for raw in lines:
+        total += len(raw)
+        if total > MAX_DECOMPRESSED:
+            raise ValueError("EPSS stream exceeds size limit")
+        if isinstance(raw, (bytes, str)) and len(raw) > MAX_LINE:
+            raise ValueError("EPSS line exceeds size limit")
+        text = _clean_line(raw)
+        if not text or text.startswith("#"):
+            continue
+        if not seen_header:
+            if [part.strip() for part in text.split(",")] != [
+                    "cve", "epss", "percentile", "date"]:
+                raise ValueError("EPSS header is not recognized")
+            seen_header = True
+            continue
+        parts = text.split(",")
+        if len(parts) != 4:
+            raise ValueError("EPSS row is malformed")
+        cve, epss, percentile, date = (part.strip() for part in parts)
+        if not CVE.fullmatch(cve):
+            raise ValueError("EPSS row has an invalid CVE ID")
+        if cve not in wanted:
+            continue
+        if not SCORE.fullmatch(epss) or not SCORE.fullmatch(percentile):
+            raise ValueError("EPSS row has an invalid score")
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date):
+            raise ValueError("EPSS row has an invalid date")
+        dt.date.fromisoformat(date)
+        row = {"cve": cve, "epss": epss, "percentile": percentile, "date": date}
+        if rows.setdefault(cve, row) != row:
+            raise ValueError("Conflicting EPSS rows for one CVE")
+        if len(rows) > MAX_SCORES:
+            raise ValueError("EPSS score count exceeds limit")
+    if not seen_header:
+        raise ValueError("EPSS stream has no header")
+    return [rows[key] for key in sorted(rows)]
+
+
+def parse_epss_gzip(raw, wanted):
+    with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
+        return parse_epss_lines(stream, wanted)
+
+
+def fetch_scores(wanted):
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            raise ValueError("Unexpected EPSS redirect; review manually")
+
+    opener = urllib.request.build_opener(NoRedirect)
+    request = urllib.request.Request(
+        EPSS_URL, headers={"User-Agent": "WitchDog/0.1 epss-enrichment"})
+    with opener.open(request, timeout=60) as response:
+        if response.status != 200:
+            raise ValueError("EPSS HTTP status was not 200")
+        with gzip.GzipFile(fileobj=response) as stream:
+            return parse_epss_lines(stream, wanted)
+
+
+def validate_document(document):
+    if not isinstance(document, dict) or set(document) != {
+            "schema_version", "source", "collected_at", "scores"}:
+        raise ValueError("Invalid EPSS document")
+    if type(document["schema_version"]) is not int or \
+            document["schema_version"] != 1 or document["source"] != EPSS_URL:
+        raise ValueError("Unsupported EPSS document")
+    if not isinstance(document["collected_at"], str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z",
+            document["collected_at"]):
+        raise ValueError("Invalid EPSS collection time")
+    rows = document["scores"]
+    if not isinstance(rows, list) or len(rows) > MAX_SCORES:
+        raise ValueError("Invalid EPSS score list")
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != ROW_KEYS or \
+                not isinstance(row["cve"], str) or not CVE.fullmatch(row["cve"]) or \
+                row["cve"] in seen or \
+                not isinstance(row["epss"], str) or not SCORE.fullmatch(row["epss"]) or \
+                not isinstance(row["percentile"], str) or \
+                not SCORE.fullmatch(row["percentile"]) or \
+                not isinstance(row["date"], str) or \
+                not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", row["date"]):
+            raise ValueError("Invalid EPSS score row")
+        dt.date.fromisoformat(row["date"])
+        seen.add(row["cve"])
+    if [row["cve"] for row in rows] != sorted(seen):
+        raise ValueError("EPSS scores are not sorted by CVE")
+    return rows
+
+
+def collect(latest_path, output):
+    from validate_intel import load_snapshot, validate_document as validate_latest
+    document = load_snapshot(Path(latest_path))
+    rows = validate_latest(document, complete=True)
+    wanted = {row["cve"] for row in rows if row["source"] == "cisa-kev"}
+    if not wanted:
+        raise ValueError("Latest snapshot has no KEV CVEs to enrich")
+    scores = fetch_scores(wanted)
+    result = {
+        "schema_version": 1,
+        "source": EPSS_URL,
+        "collected_at": dt.datetime.now(dt.timezone.utc)
+            .replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "scores": scores,
+    }
+    validate_document(result)
+    payload = (json.dumps(result, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    if len(payload) > 4_000_000:
+        raise ValueError("EPSS output exceeds limit")
+    output = Path(output)
+    with output.open("xb") as stream:
+        stream.write(payload)
+    print(f"Collected EPSS scores for {len(scores)} of {len(wanted)} KEV CVEs")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    make = commands.add_parser("collect")
+    make.add_argument("--latest", type=Path, required=True)
+    make.add_argument("--output", type=Path, required=True)
+    check = commands.add_parser("validate")
+    check.add_argument("--file", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "collect":
+            return collect(args.latest, args.output)
+        raw = args.file.read_bytes()
+        if len(raw) > 4_000_000:
+            raise ValueError("EPSS file exceeds limit")
+        rows = validate_document(json.loads(raw.decode("utf-8")))
+        print(f"Validated {len(rows)} EPSS scores")
+        return 0
+    except (OSError, ValueError, http.client.HTTPException, RecursionError):
+        print("Witch Dog EPSS HOLD: source or EPSS document is invalid",
+              file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

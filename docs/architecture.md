@@ -105,7 +105,19 @@ The public CI pipeline reads approved feeds.
 
 It validates the source data before it proposes a PR.
 
+Each collection publishes a signed intel bundle.
+The manifest covers `latest.json`, the npm snapshot, EPSS scores when present, and the campaign catalog.
+The verify job checks Git objects, schemas, digests, and the signature.
+It squash-merges the data PR only after quality checks pass.
+
+Endpoints fetch the bundle with `tools/intel_update.py`.
+The updater verifies the pinned public key before installation.
+It refuses older issue times. A failure keeps the last good bundle.
+Scans read the installed bundle and report its age and signature.
+Code updates stay manual. Data updates never execute bundle content.
+
 The local schedule monitor checks that GitHub created recent schedule runs.
+The freshness alert also checks how long a data PR has waited.
 
 See [intelligence operations](intelligence-operations.md).
 
