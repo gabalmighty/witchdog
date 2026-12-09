@@ -13,7 +13,7 @@
       "size": 4167
     },
     "data/intel/epss.json": {
-      "sha256": "cb820b4a65d1aa54ae5c63b1148c07e8a4f2afe66ac66b82ed393ebdbe220a44",
+      "sha256": "f2dd98c001dfbf89ae7d02d004d515a478594d2d17b482cdd3c1f49b469722ee",
       "size": 167
     },
     "data/intel/latest.json": {
@@ -21,10 +21,10 @@
       "size": 1393948
     },
     "data/intel/npm-advisories.json": {
-      "sha256": "cb58f0d02ff80e4e5b9f856618ad3dd486a992edf0fb417765d3ab70fb73f67e",
+      "sha256": "09049c67ec4cca08303d5e8dd233c2471cb30c7d4f6eb760af5c59dec5b6da15",
       "size": 5247
     }
   },
-  "issued_utc": "2026-12-09T19:06:10+00:00",
+  "issued_utc": "2026-12-09T19:16:52+00:00",
   "schema_version": 1
 }
