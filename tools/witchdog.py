@@ -20,7 +20,7 @@ SKIP = {".git", ".witchdog", "node_modules", ".venv", "venv", ".next",
         "__pycache__", "dist", "build", "vendor", "target", ".terraform"}
 EXAMPLE = re.compile(r"\.(?:example|sample|template|dist)$", re.I)
 DEV = re.compile(r"(?:--host(?:=|\s+)(?:0\.0\.0\.0|::)|(?:vite|react-router)\s+dev\s+--host(?:\s|$))", re.I)
-PUBLIC = re.compile(r"(?:\.(?:sql|dump|har|pem|key|p12|pfx)$|(?:^|[/_-])(?:backup|payroll|private|credential|export)(?:[/_.-]|$))", re.I)
+PUBLIC = re.compile(r"(?:\.(?:sql|dump|bak|har|pem|key|p12|pfx)$|(?:^|[/_-])(?:backup|payroll|private|credential|export)(?:[/_.-]|$))", re.I)
 
 def safe(s, limit=200):
     return "".join(c if c.isprintable() and c not in ("|", chr(96)) else "_"
@@ -427,7 +427,7 @@ def inspect(repo, root, *, dependencies=None, source_sast=False, include_git_pro
         if not any(developer.regular_file(repo, (Path(p).parent / lock).as_posix()) for lock in locks):
             finding(out, "F01", "WARN", p, "No sibling lockfile found; may use workspace root lockfile")
     for p in files:
-        if p.startswith("public/") and PUBLIC.search(p):
+        if any(part in ("public", "wwwroot") for part in p.split("/")[:-1]) and PUBLIC.search(p):
             finding(out, "E03", "WARN", p, "Filename-only sensitive public file heuristic; no contents inspected")
     source_paths = content_paths if index_files is not None else None
     config_coverage = source_pass(repo, source_paths, out, guard=developer)

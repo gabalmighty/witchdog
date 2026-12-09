@@ -52,6 +52,8 @@
 | C06 | OS package integrity, permissions, host sandboxing | Vendor verification |
 | C07 | Collector cannot mutate prod, access Docker socket or secrets | Denied-capability tests |
 | C08 | Tamper-evident logs, time sync and retention | Log receipts/clock status |
+| C09 | ADCS certificate templates and enrolment rights (ESC1-class) | Template ACLs; no enrollee-supplied identity for privileged templates |
+| C10 | Saved RDP credentials on admin workstations | Presence and reuse pattern only; never decrypt saved logins |
 
 ## D. Application authorization
 
@@ -72,7 +74,7 @@
 
 | ID | Check | Required verification |
 |---|---|---|
-| D11 | Map all identity issuers and relying applications, signing keys, key rotation, issuer/audience constraints and claim authorization sources | Trust graph and current actor resolution; do not accept fallback/shared default secrets |
+| D11 | Map all identity issuers, relying applications, signing keys, key rotation, and claim sources. Include hybrid sync servers (for example Entra Cloud Sync hosts) in the trust graph | Trust graph and current actor resolution; do not accept fallback/shared default secrets |
 | D12 | Inventory every sensitive method/route including creation, bulk, password change, uploads and destructive reset | Method→middleware→service→actor/role→object/tenant→audit matrix |
 | D13 | Compare protected specialist endpoints with generic/legacy/bulk alternatives that perform the same business operation | Equivalent permissions and tenant policy at service/data layer |
 | D14 | Check dynamic auth-skip lists, suffix/subpath matchers, optional middleware and false identity resolution | Synthetic lookalike path cases and deny-default |
@@ -91,7 +93,7 @@ See [identity and authorization checklist](identity-authorization-v1.md). Source
 |---|---|---|
 | E01 | Secrets in Git index, branch heads, history, dangling objects, CI artifacts | Redacted scanner results |
 | E02 | Central secrets storage and rotation after exposure | Metadata, never values |
-| E03 | Sensitive data in public assets, backups, HARs, DB dumps, exports | Authorized access checks |
+| E03 | Sensitive data in public assets, web-accessible backup folders, HARs, DB dumps, exports | Authorized access checks; filename heuristics never prove reachability |
 | E04 | No anonymous access to protected personal/financial data | Synthetic bounded tests |
 | E05 | Sensitive records encrypted, retention controlled | Key and ACL evidence |
 | E06 | App cannot read cloud/AI/SSH/Kubernetes/admin keys | Mount and IAM review |
@@ -110,6 +112,7 @@ See [identity and authorization checklist](identity-authorization-v1.md). Source
 | F06 | Image digest pinning and deployed release provenance | Image ID vs committed image |
 | F07 | No blind exclusions of agent/skill/workflow directories | Coverage manifest |
 | F08 | Regression-test healing/rollback against payload reintroduction | Controlled replay |
+| F09 | Literal credentials in Kubernetes Secrets or container env values | External secret store reference only; values never reported |
 
 ## G. Proxy, egress, runtime
 
@@ -129,6 +132,7 @@ See [identity and authorization checklist](identity-authorization-v1.md). Source
 |---|---|---|
 | G08 | Host-published database, metrics, admin and debug ports effectively restricted | Live bind/firewall/reachability, not Compose `ports:` alone |
 | G09 | Verify placeholder/default passwords are **not active** | Secure config/rotation attestation; never print secrets |
+| G10 | Cloud control-plane paths into joined hosts (VM run-command, broad RBAC) | Scoped role assignments; no standing deployment identity with host-admin rights |
 
 ## H. Incident response and gate integrity
 
@@ -153,6 +157,7 @@ See [identity and authorization checklist](identity-authorization-v1.md). Source
 | H12 | Deterministically validate AI findings and adversarially test malicious feed/HTML input | Schema gate + negative fixtures |
 | H13 | Keep runtime verification separate from merged source PRs and remote edge observations | Evidence classes; contradictory inputs marked `CONFLICTING` |
 | H14 | Clearly report missing KEV/EPSS enrichment, runtime access and regression coverage | Coverage matrix, not silent PASS |
+| H15 | Marked-action telemetry ingestion test before reliance | Synthetic event confirmed in each collection path; gaps stay UNKNOWN |
 
 Owned website/webapp assessments also follow [the web application VAPT checklist](webapp-vapt-v1.md) and [the generalized pilot lessons](../docs/agentic-pilot-learnings.md). Its baseline collector does **not** execute the complete catalog.
 

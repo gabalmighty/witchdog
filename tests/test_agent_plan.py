@@ -111,6 +111,13 @@ class PlanTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 planner.record(out, "/wd-test/health", "transport",
                                "RULED_OUT", evidence_path=None)
+            with self.assertRaises(ValueError):
+                planner.record(out, "/wd-test/health", "transport",
+                               "EXHAUSTED", evidence_path=None)
+            result = planner.record(
+                out, "/wd-test/health", "transport", "EXHAUSTED",
+                evidence_path=None, reason="Request budget spent, no resolution")
+            self.assertEqual(result["outcome"], "EXHAUSTED")
 
 
 class LedgerVerificationTests(unittest.TestCase):
@@ -135,6 +142,7 @@ class LedgerVerificationTests(unittest.TestCase):
         self.record("transport", "NO_ISSUE_FOUND", evidence=self.evidence)
         self.record("data_protection", "NOT_APPLICABLE", reason="Scope note")
         self.record("deployment", "NEEDS_FOLLOWUP")
+        self.record("deployment", "EXHAUSTED", reason="Attempt budget spent")
 
         result = planner.verify(self.scope_file, self.out, (self.evidence,))
         self.assertEqual(result["status"], "LEDGER_CHECKED_UNVERIFIED")

@@ -83,6 +83,13 @@ spec:
       ports:
         - containerPort: 8080
           hostPort: 9222
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: payments-secret
+data:
+  password: cGFzc3dvcmQtZml4dHVyZQ==
 """,
     PYTHON: """import pickle as p
 from yaml import unsafe_load as parse
@@ -146,6 +153,10 @@ spec:
   externalIPs: []
   type: ClusterIP
   ports: [{port: 9229}]
+---
+apiVersion: v1
+kind: Secret
+stringData: {password: ""}
 """,
     PYTHON: """import json
 import pickle
@@ -169,6 +180,7 @@ EXPECTED = {
     KUBE: {
         ("C07-HOST-NETWORK", 6), ("C07-PRIVILEGED", 9), ("G08-DEBUG-PORT", 11),
         ("G03-HOST-MOUNT", 15), ("G08-DEBUG-PORT", 24), ("G08-DEBUG-PORT", 33),
+        ("F09-KUBE-SECRET", 40),
     },
     PYTHON: {("D09-PY-PICKLE", 5), ("D09-PY-YAML", 5)},
 }
@@ -200,7 +212,8 @@ class SourceControlTests(unittest.TestCase):
         self.assertEqual(result["source_sast"]["status"], "TESTED")
         self.assertTrue(all(item["status"] == "WARN" and item["evidence_class"] == "SOURCE_DECLARED"
                             for item in result["findings"] if item["control"] in rules))
-        for literal in ("owner/action", "fixture:/data", "pull_request.title", "p.loads(data)"):
+        for literal in ("owner/action", "fixture:/data", "pull_request.title", "p.loads(data)",
+                        "cGFzc3dvcmQtZml4dHVyZQ=="):
             self.assertNotIn(literal, json.dumps(result))
 
         with tempfile.TemporaryDirectory() as folder:

@@ -19,6 +19,7 @@ Findings give a rule ID, repository-relative path and line, and a fixed descript
 | C07-HOST-NETWORK | A Compose service or Kubernetes pod declares host networking. | The workload shares the host network namespace. |
 | G03-HOST-MOUNT | A Compose service declares a bind mount or a Kubernetes pod declares a `hostPath` volume. | The workload can access host resources. |
 | G08-DEBUG-PORT | A Compose or Kubernetes declaration publishes a potential debug port. | A debug service can expose process controls or internal data if it is reachable. |
+| F09-KUBE-SECRET | A Kubernetes Secret declares a literal `data` or `stringData` value. | Anyone who can read the manifest (base64 is not encryption) can recover the credential. The value is never reported. |
 
 Local GitHub actions and reusable workflows are outside the pinning rule. SHA and digest checks verify syntax only.
 
