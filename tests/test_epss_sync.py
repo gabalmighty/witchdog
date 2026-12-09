@@ -61,6 +61,23 @@ class EpssTests(unittest.TestCase):
             written = json.loads(output.read_text())
             self.assertEqual(written["scores"], [])
 
+    def test_redirect_policy_allowlists_only_https_storage_hosts(self):
+        self.assertTrue(epss_sync._redirect_allowed(
+            "https://epss.cyberinformational.org/api/v1/file.csv.gz"))
+        self.assertTrue(epss_sync._redirect_allowed(
+            "https://storage.googleapis.com/bucket/file.csv.gz"))
+        self.assertFalse(epss_sync._redirect_allowed(
+            "https://evil.example/file.csv.gz"))
+        self.assertFalse(epss_sync._redirect_allowed(
+            "http://epss.cyberinformational.org/file.csv.gz"))
+
+    def test_fetch_error_detail_names_underlying_failure(self):
+        from unittest import mock
+        with mock.patch.object(epss_sync, "_fetch_one",
+                               side_effect=ValueError("Unexpected EPSS redirect")):
+            with self.assertRaisesRegex(ValueError, "EPSS sources unavailable"):
+                epss_sync.fetch_scores({"CVE-2021-44228"})
+
     def test_document_round_trip_and_tamper(self):
         document = {
             "schema_version": 1,

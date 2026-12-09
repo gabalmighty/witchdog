@@ -15,6 +15,7 @@ import io
 import json
 import re
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -89,12 +90,25 @@ def _dated_url(day):
             f"epss_data_{day.isoformat()}.csv.gz")
 
 
-def _fetch_one(url, wanted):
-    class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, req, fp, code, msg, headers, newurl):
-            raise ValueError("Unexpected EPSS redirect; review manually")
+def _redirect_allowed(url):
+    """EPSS enrichment may redirect only over HTTPS to FIRST or known
+    static-storage hosts. Content is still fully schema-validated."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    return host == "epss.cyberinformational.org" or \
+        host == "storage.googleapis.com" or host.endswith(".amazonaws.com")
 
-    opener = urllib.request.build_opener(NoRedirect)
+
+def _fetch_one(url, wanted):
+    class GuardedRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            if not _redirect_allowed(newurl):
+                raise ValueError("Unexpected EPSS redirect; review manually")
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    opener = urllib.request.build_opener(GuardedRedirect())
     request = urllib.request.Request(
         url, headers={"User-Agent": "WitchDog/0.1 epss-enrichment"})
     with opener.open(request, timeout=60) as response:
@@ -114,7 +128,11 @@ def fetch_scores(wanted, today=None):
             return _fetch_one(url, wanted)
         except (OSError, ValueError, http.client.HTTPException, EOFError) as exc:
             last = exc
-    raise ValueError("EPSS sources unavailable") from last
+    detail = type(last).__name__ if last is not None else "unknown"
+    code = getattr(last, "code", None)
+    if isinstance(code, int):
+        detail = f"{detail} HTTP {code}"
+    raise ValueError(f"EPSS sources unavailable ({detail})") from last
 
 
 def validate_document(document):
@@ -216,17 +234,17 @@ def main(argv=None):
         print(f"Validated {len(rows)} EPSS scores")
         return 0
     except (OSError, ValueError, http.client.HTTPException, RecursionError) as exc:
+        detail = str(exc) if isinstance(exc, ValueError) and 0 < len(str(exc)) <= 120 \
+            else type(exc).__name__
         if args.command == "collect" and getattr(args, "empty_on_failure", False):
             try:
                 write_empty(args.output)
             except (OSError, ValueError):
                 pass
             else:
-                print("Witch Dog EPSS warning: enrichment unavailable; "
+                print(f"Witch Dog EPSS warning: enrichment unavailable ({detail}); "
                       "wrote zero-score document", file=sys.stderr)
                 return 0
-        detail = str(exc) if isinstance(exc, ValueError) and 0 < len(str(exc)) <= 120 \
-            else type(exc).__name__
         print(f"Witch Dog EPSS HOLD: {detail}", file=sys.stderr)
         return 2
 

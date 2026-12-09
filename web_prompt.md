@@ -37,19 +37,21 @@ The agent must not set approval fields without operator evidence.
 4. Check the written engagement.
 5. Create a private engagement draft if one is missing.
 6. Run the deterministic baseline in approved scope.
-7. Create an offline plan with tools/agent_plan.py.
-8. Record missing test coverage in the ledger.
-9. Check the installed ZAP version and plan syntax.
-10. Run only the approved ZAP stage.
-11. Ingest scanner data through tools/vapt.py.
-12. Check synthetic roles with tools/vapt_authz.py when approved.
-13. Review authorized source code and API routes.
-14. Compare each sensitive operation with alternate routes.
-15. Study JWT trust, role changes, tenant filters, and file access.
-16. Test a hypothesis only with approved synthetic data.
-17. Verify each candidate before you mark it as confirmed.
-18. Use tools/vapt_report.py to build the private assessment.
-19. Prepare source fixes and safe retest steps.
+7. Update the signed intel bundle in the trusted checkout.
+   Use it as triage context only. Intel never authorizes a test.
+8. Create an offline plan with tools/agent_plan.py.
+9. Record missing test coverage in the ledger.
+10. Check the installed ZAP version and plan syntax.
+11. Run only the approved ZAP stage.
+12. Ingest scanner data through tools/vapt.py.
+13. Check synthetic roles with tools/vapt_authz.py when approved.
+14. Review authorized source code and API routes.
+15. Compare each sensitive operation with alternate routes.
+16. Study JWT trust, role changes, tenant filters, and file access.
+17. Test a hypothesis only with approved synthetic data.
+18. Verify each candidate before you mark it as confirmed.
+19. Use tools/vapt_report.py to build the private assessment.
+20. Prepare source fixes and safe retest steps.
 
 Use the commands in docs/vapt-execution.md.
 
