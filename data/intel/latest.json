@@ -22863,6 +22863,34 @@
       "vendor": "Drupal"
     },
     {
+      "cve": "CVE-2026-139934",
+      "due_date": "2026-12-07",
+      "id": "cisa-kev:CVE-2026-139934",
+      "product": "Azure API Management (APIM)",
+      "published": "2026-12-04",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Microsoft Azure API Management contains an incorrect authorization vulnerability that allows an unauthenticated remote attacker to send specially crafted requests to affected APIM Classic instances and perform unauthoriz",
+      "title": "Microsoft Azure API Management Incorrect Authorization Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Microsoft"
+    },
+    {
+      "cve": "CVE-2026-145693",
+      "due_date": "2026-12-10",
+      "id": "cisa-kev:CVE-2026-145693",
+      "product": "Exchange Server",
+      "published": "2026-12-07",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Microsoft Exchange Server contains an improper neutralization of input during web page generation vulnerability in Outlook on the web. An unauthenticated attacker can send a specially crafted email that, when viewed by a",
+      "title": "Microsoft Exchange Server Improper Neutralization of Input During Web Page Generation (Cross-site Scripting) Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Microsoft"
+    },
+    {
       "cve": "CVE-2026-15409",
       "due_date": "2026-07-17",
       "id": "cisa-kev:CVE-2026-15409",
@@ -24823,6 +24851,34 @@
       "vendor": "Cisco"
     },
     {
+      "cve": "CVE-2026-80325",
+      "due_date": "2026-12-07",
+      "id": "cisa-kev:CVE-2026-80325",
+      "product": "PingIDM",
+      "published": "2026-12-04",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Ping Identity PingIDM contains an incorrect permission assignment for critical resource vulnerability that allows an authenticated user to use policy object validation to execute arbitrary scripts on the IDM server. This",
+      "title": "Ping Identity PingIDM Incorrect Permission Assignment for Critical Resource Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Ping Identity"
+    },
+    {
+      "cve": "CVE-2026-80326",
+      "due_date": "2026-12-07",
+      "id": "cisa-kev:CVE-2026-80326",
+      "product": "PingIDM",
+      "published": "2026-12-04",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Ping Identity PingIDM contains an improper preservation of permissions vulnerability that allows a lower privileged user to bypass field-level access controls through managed object copying. This could allow a user to ob",
+      "title": "Ping Identity PingIDM Improper Preservation of Permissions Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Ping Identity"
+    },
+    {
       "cve": "CVE-2026-8037",
       "due_date": "2026-08-10",
       "id": "cisa-kev:CVE-2026-8037",
@@ -25364,6 +25420,15 @@
       "url": "https://radar.cloudflare.com/zero-wire/citrix-netscaler-command-execution"
     },
     {
+      "id": "zero-wire:dotnet-framework-aspnet-iis-rce@2026-12-08",
+      "published": "Tue, 08 Dec 2026 00:00:00 GMT",
+      "source": "cloudflare-zero-wire",
+      "source_kind": "CURATED_NEWS_NOT_PATCH_AUTHORITY",
+      "summary": "Prioritize patching. Microsoft published its advisory and .NET Framework security updates. Install Microsoft's December 8, 2026 .NET Framework security updates on every Windows server running ASP.NET on .NET Framework, t",
+      "title": ".NET Framework flaw lets unauthenticated attackers run code through ASP.NET applications",
+      "url": "https://radar.cloudflare.com/zero-wire/dotnet-framework-aspnet-iis-rce"
+    },
+    {
       "id": "zero-wire:emudhra-certificate-compromise@2026-10-30",
       "published": "Fri, 30 Oct 2026 00:00:00 GMT",
       "source": "cloudflare-zero-wire",
@@ -25371,6 +25436,15 @@
       "summary": "Review trust settings. Cloudflare published follow-up research on forged certificates, client patching progress, and the limitations of its measurements. Apply the trust-store and client updates in the official response ",
       "title": "eMudhra certificate compromise",
       "url": "https://radar.cloudflare.com/zero-wire/emudhra-certificate-compromise"
+    },
+    {
+      "id": "zero-wire:iis2bleed-http-sys-over-read@2026-12-08",
+      "published": "Tue, 08 Dec 2026 00:00:00 GMT",
+      "source": "cloudflare-zero-wire",
+      "source_kind": "CURATED_NEWS_NOT_PATCH_AUTHORITY",
+      "summary": "Prioritize patching. Microsoft published the advisory and security updates, and the researchers published iis2bleed. Install Microsoft's December 8, 2026 Windows security update, or turn off HTTP/2 and HTTP/3 in HTTP.sys",
+      "title": "iis2bleed: HTTP.sys over-read leaks IIS web.config and, on some sites, leads to code execution",
+      "url": "https://radar.cloudflare.com/zero-wire/iis2bleed-http-sys-over-read"
     },
     {
       "id": "zero-wire:java4shell@2026-11-17",
@@ -25477,5 +25551,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-04T01:25:00+00:00"
+  "updated_utc": "2026-12-09T16:28:48+00:00"
 }
