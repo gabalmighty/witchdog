@@ -20,6 +20,11 @@ import urllib.request
 from pathlib import Path
 
 EPSS_URL = "https://epss.cyberinformational.org/api/v1/epss_data_current.csv.gz"
+# FIRST-listed mirror (see https://www.first.org/epss/data). Used only as a
+# fallback when the official host is unreachable. Its rows carry the score
+# date in the #model_version comment instead of a date column.
+EPSS_MIRROR_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
+EPSS_SOURCES = (EPSS_URL, EPSS_MIRROR_URL)
 CVE = re.compile(r"CVE-[0-9]{4}-[0-9]{4,12}")
 SCORE = re.compile(r"(?:0(?:\.[0-9]+)?|1(?:\.0+)?)")
 MAX_LINES = 2_000_000
@@ -38,9 +43,15 @@ def _clean_line(raw):
 
 
 def parse_epss_lines(lines, wanted):
-    """Parse EPSS CSV lines. Keep only wanted CVEs. Raise on conflicts."""
+    """Parse EPSS CSV lines. Keep only wanted CVEs. Raise on conflicts.
+
+    Two published layouts are supported: the official four-column file
+    (with a date column) and the FIRST-listed mirror three-column file
+    (score date carried by the `#model_version` comment line).
+    """
     rows = {}
-    seen_header = False
+    columns = None
+    score_date = None
     total = 0
     for raw in lines:
         total += len(raw)
@@ -49,18 +60,34 @@ def parse_epss_lines(lines, wanted):
         if isinstance(raw, (bytes, str)) and len(raw) > MAX_LINE:
             raise ValueError("EPSS line exceeds size limit")
         text = _clean_line(raw)
-        if not text or text.startswith("#"):
+        if not text:
             continue
-        if not seen_header:
-            if [part.strip() for part in text.split(",")] != [
-                    "cve", "epss", "percentile", "date"]:
+        if text.startswith("#"):
+            match = re.search(r"score_date:([0-9]{4}-[0-9]{2}-[0-9]{2})", text)
+            if match:
+                candidate = match.group(1)
+                dt.date.fromisoformat(candidate)
+                score_date = candidate
+            continue
+        header = [part.strip() for part in text.split(",")]
+        if columns is None:
+            if header == ["cve", "epss", "percentile", "date"]:
+                columns = 4
+            elif header == ["cve", "epss", "percentile"]:
+                if score_date is None:
+                    raise ValueError("EPSS mirror header without score_date")
+                columns = 3
+            else:
                 raise ValueError("EPSS header is not recognized")
-            seen_header = True
             continue
-        parts = text.split(",")
-        if len(parts) != 4:
+        parts = [part.strip() for part in text.split(",")]
+        if len(parts) != columns:
             raise ValueError("EPSS row is malformed")
-        cve, epss, percentile, date = (part.strip() for part in parts)
+        if columns == 4:
+            cve, epss, percentile, date = parts
+        else:
+            cve, epss, percentile = parts
+            date = score_date
         if not CVE.fullmatch(cve):
             raise ValueError("EPSS row has an invalid CVE ID")
         if cve not in wanted:
@@ -75,7 +102,7 @@ def parse_epss_lines(lines, wanted):
             raise ValueError("Conflicting EPSS rows for one CVE")
         if len(rows) > MAX_SCORES:
             raise ValueError("EPSS score count exceeds limit")
-    if not seen_header:
+    if columns is None:
         raise ValueError("EPSS stream has no header")
     return [rows[key] for key in sorted(rows)]
 
@@ -97,16 +124,18 @@ def _redirect_allowed(url):
     if parsed.scheme != "https" or not parsed.hostname:
         return False
     host = parsed.hostname.lower()
-    return host == "epss.cyberinformational.org" or \
-        host == "storage.googleapis.com" or host.endswith(".amazonaws.com")
+    return host in ("epss.cyberinformational.org",
+                    "epss.empiricalsecurity.com",
+                    "storage.googleapis.com") or host.endswith(".amazonaws.com")
 
 
 def _fetch_one(url, wanted):
     class GuardedRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
-            if not _redirect_allowed(newurl):
+            absolute = urllib.parse.urljoin(req.full_url, newurl)
+            if not _redirect_allowed(absolute):
                 raise ValueError("Unexpected EPSS redirect; review manually")
-            return super().redirect_request(req, fp, code, msg, headers, newurl)
+            return super().redirect_request(req, fp, code, msg, headers, absolute)
 
     opener = urllib.request.build_opener(GuardedRedirect())
     request = urllib.request.Request(
@@ -121,11 +150,12 @@ def _fetch_one(url, wanted):
 def fetch_scores(wanted, today=None):
     if today is None:
         today = dt.datetime.now(dt.timezone.utc).date()
-    urls = [EPSS_URL, _dated_url(today), _dated_url(today - dt.timedelta(days=1))]
+    urls = [EPSS_URL, _dated_url(today), _dated_url(today - dt.timedelta(days=1)),
+            EPSS_MIRROR_URL]
     last = None
     for url in urls:
         try:
-            return _fetch_one(url, wanted)
+            return _fetch_one(url, wanted), url
         except (OSError, ValueError, http.client.HTTPException, EOFError) as exc:
             last = exc
     detail = type(last).__name__ if last is not None else "unknown"
@@ -143,7 +173,7 @@ def validate_document(document):
             "schema_version", "source", "collected_at", "scores"}:
         raise ValueError("Invalid EPSS document")
     if type(document["schema_version"]) is not int or \
-            document["schema_version"] != 1 or document["source"] != EPSS_URL:
+            document["schema_version"] != 1 or document["source"] not in EPSS_SOURCES:
         raise ValueError("Unsupported EPSS document")
     if not isinstance(document["collected_at"], str) or not re.fullmatch(
             r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z",
@@ -200,10 +230,10 @@ def collect(latest_path, output):
     wanted = {row["cve"] for row in rows if row["source"] == "cisa-kev"}
     if not wanted:
         raise ValueError("Latest snapshot has no KEV CVEs to enrich")
-    scores = fetch_scores(wanted)
+    scores, source = fetch_scores(wanted)
     result = {
         "schema_version": 1,
-        "source": EPSS_URL,
+        "source": source,
         "collected_at": dt.datetime.now(dt.timezone.utc)
             .replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "scores": scores,

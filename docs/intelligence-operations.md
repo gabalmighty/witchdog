@@ -179,11 +179,16 @@ EPSS is enrichment only. A failed EPSS fetch writes an empty-scores `epss.json`.
 The bundle file set stays stable for the proposal step.
 The KEV and Zero Wire snapshot still publishes in that case.
 
-GitHub-hosted runners could not reach the EPSS host in December 2026.
-The collect log names the failure class and reason type.
-Treat EPSS as unavailable until a run collects real scores.
-A self-hosted collect runner on another network is the operator option.
+GitHub-hosted runners could not resolve the official EPSS host in December 2026.
+The collect log names the failure class and reason type (`URLError reason=gaierror`).
+Collection falls back to the FIRST-listed mirror at `epss.empiricalsecurity.com`.
+The mirror file has three columns. Its score date comes from the comment line.
 Do not bypass the empty-scores path with a hand-made scores file.
+
+A run with no snapshot change skips the bundle proposal entirely.
+That keeps quiet periods free of timestamp-only data PRs.
+Verification still accepts a reissue whose snapshot file is unchanged.
+Covered blobs are then read from the head tree and digest-checked.
 
 Endpoints update intel data without updating code:
 

@@ -26,6 +26,21 @@ class EpssTests(unittest.TestCase):
                          ["CVE-2017-0144", "CVE-2021-44228"])
         self.assertEqual(rows[1]["epss"], "0.97573")
 
+    def test_mirror_three_column_format_uses_comment_date(self):
+        mirror = (
+            "#model_version:v2026.06.15,score_date:2026-12-09T12:00:20Z\n"
+            "cve,epss,percentile\n"
+            "CVE-2021-44228,0.97573,0.99993\n")
+        rows = epss_sync.parse_epss_lines(
+            io.StringIO(mirror).readlines(), {"CVE-2021-44228"})
+        self.assertEqual(rows[0]["date"], "2026-12-09")
+        self.assertEqual(rows[0]["epss"], "0.97573")
+        with self.assertRaises(ValueError):
+            epss_sync.parse_epss_lines(
+                io.StringIO("cve,epss,percentile\n"
+                            "CVE-2021-44228,0.1,0.5\n").readlines(),
+                {"CVE-2021-44228"})
+
     def test_parse_gzip_fixture(self):
         rows = epss_sync.parse_epss_gzip(
             gzip.compress(CSV.encode()), {"CVE-2021-44228"})
@@ -66,6 +81,8 @@ class EpssTests(unittest.TestCase):
             "https://epss.cyberinformational.org/api/v1/file.csv.gz"))
         self.assertTrue(epss_sync._redirect_allowed(
             "https://storage.googleapis.com/bucket/file.csv.gz"))
+        self.assertTrue(epss_sync._redirect_allowed(
+            "https://epss.empiricalsecurity.com/epss_scores-2026-12-09.csv.gz"))
         self.assertFalse(epss_sync._redirect_allowed(
             "https://evil.example/file.csv.gz"))
         self.assertFalse(epss_sync._redirect_allowed(
