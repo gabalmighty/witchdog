@@ -220,7 +220,9 @@ def validate_manifest(manifest):
     for value in counts.values():
         if type(value) is not int or not 0 <= value <= 10_000_000:
             raise ValueError("Invalid bundle count")
-    if ("data/intel/epss.json" in files) != (counts["epss_scores"] > 0):
+    # EPSS may be present with zero scores when enrichment was unavailable
+    # for a cycle. Positive scores require the EPSS file in the bundle.
+    if counts["epss_scores"] > 0 and "data/intel/epss.json" not in files:
         raise ValueError("EPSS count does not match bundle files")
     return manifest
 

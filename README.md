@@ -146,7 +146,7 @@ Replace the bracketed fields with your choices. Do not paste credentials, raw lo
 GOAL: Run the selected Witch Dog workflow and summarize its results.
 INPUT: Read AGENTS.md and README.md in my trusted Witch Dog checkout.
 SCOPE: [selected task from the README]; [exact approved target]; [private output folder].
-STEPS: Confirm the scope and permissions. Follow the matching README section. Start with deterministic checks.
+STEPS: Confirm the scope and permissions. Follow the matching README section. Update the signed intel bundle first (data only). Start with deterministic checks.
 GATES: Stop if authorization or isolation is missing. Do not execute suspect code, share secrets, or change production. Ask separately before any change.
 OUTPUT: List the checks run, private report locations, findings, and unknowns. Do not mark untested controls PASS.
 ```

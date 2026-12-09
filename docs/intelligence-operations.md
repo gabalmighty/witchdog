@@ -175,7 +175,8 @@ The collect job builds the manifest and signs it.
 The propose job verifies the signature before it writes any PR.
 The verify job checks the PR Git objects and the signature again.
 Only then can the verify job merge the PR.
-EPSS is enrichment only. A failed EPSS fetch omits `epss.json` from the bundle.
+EPSS is enrichment only. A failed EPSS fetch writes an empty-scores `epss.json`.
+The bundle file set stays stable for the proposal step.
 The KEV and Zero Wire snapshot still publishes in that case.
 
 Endpoints update intel data without updating code:

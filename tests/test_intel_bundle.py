@@ -82,8 +82,15 @@ class ManifestTests(unittest.TestCase):
         files = sample_files()
         files["data/intel/epss.json"] = b"{}\n"
         counts = dict(sample_counts(), epss_scores=0)
+        # A present EPSS file with zero scores is valid (enrichment was
+        # unavailable for the cycle). The file set stays stable for the
+        # proposal step, which must never reference a missing path.
+        manifest = bundle.build_manifest(
+            files, "2026-12-10T00:00:00+00:00", counts)
+        self.assertIn("data/intel/epss.json", manifest["files"])
         with self.assertRaises(ValueError):
-            bundle.build_manifest(files, "2026-12-10T00:00:00+00:00", counts)
+            bundle.build_manifest(sample_files(), "2026-12-10T00:00:00+00:00",
+                                  dict(sample_counts(), epss_scores=5))
 
     def test_crlf_working_tree_bytes_still_verify(self):
         # Git autocrlf on some platforms converts bundle files to CRLF.
