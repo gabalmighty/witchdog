@@ -9,18 +9,18 @@
   },
   "files": {
     "data/intel/campaigns/developer-supply-chain-2026.json": {
-      "sha256": "92e786298d44bec94ee21f72e8e0b312caff96b0020fd75ed7983d91827c13d1",
-      "size": 4304
+      "sha256": "109066b5003309c9cbce541dc5f72f17b4c4d66b7cdda849441edcdd14d77597",
+      "size": 4167
     },
     "data/intel/latest.json": {
-      "sha256": "42341fcfd8e12aff5aadf6b36781ccbc6163105e9ebd4f87caedc57609a815ed",
-      "size": 1415009
+      "sha256": "1cb495d68db30f693a5d7b5d1735aab01522acc738149acf667b59d7bd0e79cc",
+      "size": 1389454
     },
     "data/intel/npm-advisories.json": {
       "sha256": "6c3faead12e232176ab083e3234392f437f8e3d6b99da7bea28df4b61ffbdc8f",
       "size": 5247
     }
   },
-  "issued_utc": "2026-12-09T16:40:23+00:00",
+  "issued_utc": "2026-12-09T17:48:36+00:00",
   "schema_version": 1
 }

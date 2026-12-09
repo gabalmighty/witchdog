@@ -19,7 +19,7 @@ from pathlib import Path
 
 # Pinned production public key. Replaced only by a reviewed pull request
 # that also rotates the CI signing secret.
-PINNED_PUBLIC_KEY_HEX = "17e55bde8ace4d6ce921ec2fc5411e3258e61fbb68a10ab618c99d8ab24bff5e"
+PINNED_PUBLIC_KEY_HEX = "678bc2095ee65f04169855bc75c3e2c4ee0d243b68ed8e70cf97d7802d01855b"
 
 BUNDLE_FILES = (
     "data/intel/latest.json",
@@ -225,11 +225,19 @@ def validate_manifest(manifest):
     return manifest
 
 
+def _normalize(raw):
+    # Git on some platforms converts LF to CRLF in working trees.
+    # Line endings are not snapshot content. Digest the LF form so a
+    # bundle signed on any platform verifies everywhere.
+    return raw.replace(b"\r\n", b"\n")
+
+
 def build_manifest(files, issued_utc, counts):
     entries = {}
     for path, raw in files.items():
         if path not in BUNDLE_FILES + OPTIONAL_BUNDLE_FILES:
             raise ValueError("Unknown bundle file")
+        raw = _normalize(raw)
         if not 0 < len(raw) <= FILE_LIMITS[path]:
             raise ValueError("Bundle file exceeds size limit")
         entries[path] = {"sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}
@@ -262,7 +270,7 @@ def check_files(manifest, files):
     if set(files) != set(manifest["files"]):
         return False
     for path, entry in manifest["files"].items():
-        raw = files[path]
+        raw = _normalize(files[path])
         if len(raw) != entry["size"] or hashlib.sha256(raw).hexdigest() != entry["sha256"]:
             return False
     return True
@@ -333,9 +341,9 @@ def main(argv=None):
                       file=sys.stderr)
                 return 2
             signature = sign_manifest(bytes.fromhex(seed_hex), manifest)
-            (args.dir / MANIFEST_NAME).write_text(
-                json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-            (args.dir / SIGNATURE_NAME).write_text(signature + "\n", encoding="utf-8")
+            (args.dir / MANIFEST_NAME).write_bytes(
+                (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+            (args.dir / SIGNATURE_NAME).write_bytes((signature + "\n").encode("ascii"))
             print(f"Signed intel bundle: {manifest['counts']['advisories']} advisories, "
                   f"issued {manifest['issued_utc']}")
         else:

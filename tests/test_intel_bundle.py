@@ -85,6 +85,19 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bundle.build_manifest(files, "2026-12-10T00:00:00+00:00", counts)
 
+    def test_crlf_working_tree_bytes_still_verify(self):
+        # Git autocrlf on some platforms converts bundle files to CRLF.
+        # Digests cover the LF form, so verification must still pass.
+        files = sample_files()
+        manifest = bundle.build_manifest(
+            files, "2026-12-10T00:00:00+00:00", sample_counts())
+        crlf_files = {path: raw.replace(b"\n", b"\r\n")
+                      for path, raw in files.items()}
+        self.assertTrue(bundle.check_files(manifest, crlf_files))
+        crlf_manifest = bundle.build_manifest(
+            crlf_files, "2026-12-10T00:00:00+00:00", sample_counts())
+        self.assertEqual(crlf_manifest["files"], manifest["files"])
+
     def test_unknown_file_rejected(self):
         files = sample_files()
         files["data/intel/evil.json"] = b"{}\n"
