@@ -105,6 +105,23 @@ class ProposalTests(unittest.TestCase):
     def test_exact_bundle_commit_passes(self):
         self.verify(self.base, self.commit())
 
+    def test_unchanged_snapshot_reissue_passes(self):
+        # Base already carries the snapshot bytes. The proposal changes
+        # only npm/manifest/signature. Verification must still read the
+        # unchanged latest blob from the head tree and digest-check it.
+        self.git(["git", "reset", "--hard", "HEAD"])
+        (self.repo / proposal.LATEST_PATH).write_bytes(SNAPSHOT)
+        self.git(["git", "add", proposal.LATEST_PATH])
+        base2 = self.commit()
+        files, manifest_raw, signature = bundle_files()
+        for path in (proposal.NPM_PATH,):
+            (self.repo / path).write_bytes(files[path])
+        (self.repo / proposal.MANIFEST_PATH).write_bytes(manifest_raw)
+        (self.repo / proposal.SIGNATURE_PATH).write_bytes(signature)
+        self.git(["git", "add", proposal.NPM_PATH, proposal.MANIFEST_PATH,
+                  proposal.SIGNATURE_PATH])
+        self.verify(base2, self.commit())
+
     def test_extra_file_is_rejected(self):
         (self.repo / "extra.txt").write_bytes(b"not a data-only change")
         self.git(["git", "add", "."])

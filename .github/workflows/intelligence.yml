@@ -40,6 +40,7 @@ jobs:
       contents: read
     outputs:
       snapshot_sha256: ${{ steps.digest.outputs.sha256 }}
+      changed: ${{ steps.change.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,6 +50,9 @@ jobs:
           python-version: "3.11"
       - name: Parser regression tests
         run: python -m unittest discover -s tests -v
+      - name: Record checkout snapshot digest
+        id: base-digest
+        run: echo "sha256=$(sha256sum data/intel/latest.json | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Ingest Cloudflare Zero Wire and CISA KEV
         shell: bash
         run: |
@@ -70,7 +74,21 @@ jobs:
       - name: Record validated snapshot digest
         id: digest
         run: echo "sha256=$(sha256sum data/intel/latest.json | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Detect snapshot changes
+        id: change
+        env:
+          BASE_SHA256: ${{ steps.base-digest.outputs.sha256 }}
+          NEW_SHA256: ${{ steps.digest.outputs.sha256 }}
+        shell: bash
+        run: |
+          if [[ "$BASE_SHA256" == "$NEW_SHA256" ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Snapshot unchanged. Skipping bundle proposal this run. npm-only changes ride the next KEV change."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Collect reviewed npm snapshot for the bundle
+        if: steps.change.outputs.changed == 'true'
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -80,6 +98,7 @@ jobs:
             --watchlist data/intel/npm-watchlist.json \
             --output data/intel/npm-advisories.json
       - name: Collect EPSS enrichment when available
+        if: steps.change.outputs.changed == 'true'
         shell: bash
         run: |
           rm -f data/intel/epss.json
@@ -87,6 +106,7 @@ jobs:
             --latest data/intel/latest.json --output data/intel/epss.json \
             --empty-on-failure
       - name: Check bundle signing key
+        if: steps.change.outputs.changed == 'true'
         env:
           INTEL_SIGNING_KEY_PRESENT: ${{ secrets.INTEL_SIGNING_PRIVATE_KEY != '' }}
         shell: bash
@@ -96,6 +116,7 @@ jobs:
             exit 2
           fi
       - name: Sign intel bundle
+        if: steps.change.outputs.changed == 'true'
         shell: bash
         env:
           INTEL_SIGNING_PRIVATE_KEY: ${{ secrets.INTEL_SIGNING_PRIVATE_KEY }}
@@ -105,6 +126,7 @@ jobs:
           python -c "import json; p=json.load(open('data/intel/latest.json', encoding='utf-8')); print('Advisories:', len(p['advisories'])); print('Sources:', len(p['sources']))"
           python -c "import json; m=json.load(open('data/intel/bundle-manifest.json', encoding='utf-8')); print('Bundle counts:', m['counts'])"
       - name: Save signed bundle files only
+        if: steps.change.outputs.changed == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: public-intel-json
@@ -120,6 +142,7 @@ jobs:
   propose:
     name: Open a reviewed data PR
     needs: collect
+    if: needs.collect.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

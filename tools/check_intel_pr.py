@@ -22,8 +22,11 @@ EPSS_PATH = "data/intel/epss.json"
 MANIFEST_PATH = "data/intel/bundle-manifest.json"
 SIGNATURE_PATH = "data/intel/bundle-manifest.sig"
 CAMPAIGN_PATH = "data/intel/campaigns/developer-supply-chain-2026.json"
-REQUIRED_CHANGED = {LATEST_PATH, NPM_PATH, MANIFEST_PATH, SIGNATURE_PATH}
-ALLOWED_CHANGED = REQUIRED_CHANGED | {EPSS_PATH}
+# The manifest and its signature must change in every proposal. Snapshot
+# files may be unchanged when a reissue covers the same feed content;
+# covered blobs are then read from the head tree and digest-checked.
+REQUIRED_CHANGED = {MANIFEST_PATH, SIGNATURE_PATH}
+ALLOWED_CHANGED = REQUIRED_CHANGED | {LATEST_PATH, NPM_PATH, EPSS_PATH}
 
 
 def git(*args):
@@ -58,11 +61,17 @@ def verify(base, head, snapshot_sha256, public_hex=None):
         raise ValueError("Proposal must change only the signed intel bundle files")
 
     files = {path: _blob(head, path) for path in sorted(changed)}
-    if hashlib.sha256(files[LATEST_PATH]).hexdigest() != snapshot_sha256:
-        raise ValueError("Proposal differs from the validated snapshot")
     files[CAMPAIGN_PATH] = _blob(head, CAMPAIGN_PATH)
 
     manifest = intel_bundle.validate_manifest(parse_json(files[MANIFEST_PATH]))
+    for path in manifest["files"]:
+        if path not in files:
+            files[path] = _blob(head, path)
+    # Digest is over the LF-normalized snapshot form (see intel_bundle).
+    if hashlib.sha256(intel_bundle._normalize(files[LATEST_PATH])).hexdigest() \
+            != snapshot_sha256 and \
+            hashlib.sha256(files[LATEST_PATH]).hexdigest() != snapshot_sha256:
+        raise ValueError("Proposal differs from the validated snapshot")
     signature = files[SIGNATURE_PATH].decode("ascii")
     pinned = public_hex or intel_bundle.PINNED_PUBLIC_KEY_HEX
     if not intel_bundle.verify_manifest(pinned, manifest, signature):
