@@ -22121,6 +22121,20 @@
       "vendor": "Palo Alto Networks"
     },
     {
+      "cve": "CVE-2026-0342",
+      "due_date": "2026-12-24",
+      "id": "cisa-kev:CVE-2026-0342",
+      "product": "PAN-OS",
+      "published": "2026-12-10",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Palo Alto Networks PAN-OS contains an improper verification of cryptographic signature vulnerability in SAML authentication that allows an unauthenticated attacker to cause a denial of service or cause the affected firew",
+      "title": "Palo Alto PAN-OS Improper Verification of Cryptographic Signature Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Palo Alto Networks"
+    },
+    {
       "cve": "CVE-2026-0770",
       "due_date": "2026-07-24",
       "id": "cisa-kev:CVE-2026-0770",
@@ -22877,6 +22891,20 @@
       "vendor": "Drupal"
     },
     {
+      "cve": "CVE-2026-136858",
+      "due_date": "2026-12-13",
+      "id": "cisa-kev:CVE-2026-136858",
+      "product": "TeamCity",
+      "published": "2026-12-10",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "JetBrains TeamCity On-Premises contains an authorization bypass through user-controlled key vulnerability in build-agent registration that allows an unauthenticated remote attacker to impersonate and take over an authori",
+      "title": "JetBrains TeamCity Authorization Bypass Through User-Controlled Key Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "JetBrains"
+    },
+    {
       "cve": "CVE-2026-139934",
       "due_date": "2026-12-07",
       "id": "cisa-kev:CVE-2026-139934",
@@ -22945,6 +22973,20 @@
       "title": "F5 BIG-IP APM Improper Neutralization of Directives in Dynamically Evaluated Code ('Eval Injection') Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "F5"
+    },
+    {
+      "cve": "CVE-2026-147577",
+      "due_date": "2026-12-13",
+      "id": "cisa-kev:CVE-2026-147577",
+      "product": "FortiAnalyzer and FortiManager",
+      "published": "2026-12-10",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Fortinet FortiAnalyzer and FortiManager contain an improper authentication vulnerability that allows an unauthenticated attacker to execute administrative commands on the affected device via crafted HTTP or HTTPS request",
+      "title": "Fortinet FortiAnalyzer and FortiManager Improper Authentication Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Fortinet"
     },
     {
       "cve": "CVE-2026-15409",
@@ -25495,6 +25537,15 @@
       "vendor": "GitLab"
     },
     {
+      "id": "zero-wire:citrix-netscaler-adc-gateway-memory-flaws@2026-12-10",
+      "published": "Thu, 10 Dec 2026 00:00:00 GMT",
+      "source": "cloudflare-zero-wire",
+      "source_kind": "CURATED_NEWS_NOT_PATCH_AUTHORITY",
+      "summary": "Prioritize patching. Citrix published security bulletin CTX697390 with fixed NetScaler ADC, Gateway and SVM builds. Upgrade customer-managed NetScaler ADC, Gateway and SVM appliances to 14.1-73.64 or 13.1-64.43 or later,",
+      "title": "Citrix NetScaler ADC and Gateway memory flaws could let unauthenticated attackers run code",
+      "url": "https://radar.cloudflare.com/zero-wire/citrix-netscaler-adc-gateway-memory-flaws"
+    },
+    {
       "id": "zero-wire:citrix-netscaler-command-execution@2026-10-19",
       "published": "Mon, 19 Oct 2026 00:00:00 GMT",
       "source": "cloudflare-zero-wire",
@@ -25644,5 +25695,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-10T00:55:43+00:00"
+  "updated_utc": "2026-12-10T20:04:36+00:00"
 }
