@@ -224,6 +224,10 @@ Never sign with a key whose seed was pasted into CI logs.
 
 **Witch Dog | Intel Freshness Alert** runs every four hours.
 It checks recent schedule success with `tools/intel_alert.py`.
+It also checks the published bundle age on `main`.
+GitHub can drop scheduled events while push runs keep data fresh.
+A schedule-only failure is then a warning, not a page.
+A stale or unverifiable bundle is always a HOLD.
 It also checks how long the bot data PR has waited.
 A bot PR older than four hours is a HOLD.
 A failed check sends one Telegram alert on scheduled runs.
