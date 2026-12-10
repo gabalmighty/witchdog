@@ -23535,6 +23535,20 @@
       "vendor": "SmarterTools"
     },
     {
+      "cve": "CVE-2026-23871",
+      "due_date": "2026-12-23",
+      "id": "cisa-kev:CVE-2026-23871",
+      "product": "WhatsApp",
+      "published": "2026-12-09",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Meta Platforms WhatsApp contains an improper input validation that could have caused a target's device to reveal its IP information to an attacker if an attacker sent media from an attacker-controlled URL when a crafted ",
+      "title": "Meta Platforms WhatsApp Improper Input Validation Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Meta Platforms"
+    },
+    {
       "cve": "CVE-2026-24061",
       "due_date": "2026-02-16",
       "id": "cisa-kev:CVE-2026-24061",
@@ -24331,6 +24345,20 @@
       "title": "Google Dawn Use-After-Free Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Google"
+    },
+    {
+      "cve": "CVE-2026-52910",
+      "due_date": "2026-12-12",
+      "id": "cisa-kev:CVE-2026-52910",
+      "product": "Kernel",
+      "published": "2026-12-09",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Linux Kernel contains a race condition in the BPF reuseport mechanism due to improper synchronization when a cBPF program is detached while existing readers may still access it. This condition can result in use-after-fre",
+      "title": "Linux Kernel BPF Reuseport Race Condition Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Linux"
     },
     {
       "cve": "CVE-2026-53266",
@@ -25476,11 +25504,11 @@
       "url": "https://radar.cloudflare.com/zero-wire/citrix-netscaler-command-execution"
     },
     {
-      "id": "zero-wire:dotnet-framework-aspnet-iis-rce@2026-12-08",
-      "published": "Tue, 08 Dec 2026 00:00:00 GMT",
+      "id": "zero-wire:dotnet-framework-aspnet-iis-rce@2026-12-09",
+      "published": "Wed, 09 Dec 2026 00:00:00 GMT",
       "source": "cloudflare-zero-wire",
       "source_kind": "CURATED_NEWS_NOT_PATCH_AUTHORITY",
-      "summary": "Prioritize patching. Microsoft published its advisory and .NET Framework security updates. Install Microsoft's December 8, 2026 .NET Framework security updates on every Windows server running ASP.NET on .NET Framework, t",
+      "summary": "Prioritize patching. Cloudflare added a second WAF rule for CVE-2026-142748 to the Free and Managed Rulesets and renamed the first to include the CVE. Install Microsoft's December 8, 2026 .NET Framework security updates ",
       "title": ".NET Framework flaw lets unauthenticated attackers run code through ASP.NET applications",
       "url": "https://radar.cloudflare.com/zero-wire/dotnet-framework-aspnet-iis-rce"
     },
@@ -25503,11 +25531,11 @@
       "url": "https://radar.cloudflare.com/zero-wire/f5-big-ip-apm-vdi-rce"
     },
     {
-      "id": "zero-wire:iis2bleed-http-sys-over-read@2026-12-08",
-      "published": "Tue, 08 Dec 2026 00:00:00 GMT",
+      "id": "zero-wire:iis2bleed-http-sys-over-read@2026-12-09",
+      "published": "Wed, 09 Dec 2026 00:00:00 GMT",
       "source": "cloudflare-zero-wire",
       "source_kind": "CURATED_NEWS_NOT_PATCH_AUTHORITY",
-      "summary": "Prioritize patching. Microsoft published the advisory and security updates, and the researchers published iis2bleed. Install Microsoft's December 8, 2026 Windows security update, or turn off HTTP/2 and HTTP/3 in HTTP.sys",
+      "summary": "Prioritize patching. Cloudflare released two WAF rules for CVE-2026-145705 in the Free and Managed Rulesets. Install Microsoft's December 8, 2026 Windows security update, or turn off HTTP/2 and HTTP/3 in HTTP.sys until y",
       "title": "iis2bleed: HTTP.sys over-read leaks IIS web.config and, on some sites, leads to code execution",
       "url": "https://radar.cloudflare.com/zero-wire/iis2bleed-http-sys-over-read"
     },
@@ -25616,5 +25644,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-09T19:06:06+00:00"
+  "updated_utc": "2026-12-10T00:55:43+00:00"
 }
