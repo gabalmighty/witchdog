@@ -105,7 +105,7 @@ COLLECTION_KEYS = {
 RECEIPT_KEYS = {
     "receipt_version", "assessment_id", "target_reference", "source_revision",
     "scanner_sha256", "collection_sha256", "evidence_digest", "attestor_ref",
-    "decision",
+    "decision", "assessment_sha256",
 }
 SENSITIVE_NAME = re.compile(
     r"(?:^|/)(?:\.env(?:\.[^/]*)?|\.npmrc|id_rsa|id_ed25519|[^/]*\.(?:pem|p12|pfx|key))(?=/|$)",
@@ -381,10 +381,10 @@ def _check_test_receipt(entry, data: bytes, revision: str):
     if not isinstance(doc, dict):
         fail("EVIDENCE_KIND_MISMATCH")
     if entry["kind"] == "TEST":
-        check_keys(doc, {"receipt_kind", "source_revision", "outcome", "assertions"},
-                   {"receipt_kind", "source_revision", "outcome", "assertions"})
         if doc.get("receipt_kind") != "TEST_EXECUTION":
             fail("EVIDENCE_KIND_MISMATCH")
+        check_keys(doc, {"receipt_kind", "source_revision", "outcome", "assertions"},
+                   {"receipt_kind", "source_revision", "outcome", "assertions"})
         if doc.get("source_revision") != revision:
             fail("REVISION_MISMATCH")
         if doc.get("outcome") != "PASS":
@@ -402,10 +402,10 @@ def _check_test_receipt(entry, data: bytes, revision: str):
             if item["result"] != "PASS":
                 fail("TEST_RECEIPT_NOT_PASS")
     else:
-        check_keys(doc, {"receipt_kind", "source_revision", "outcome", "summary"},
-                   {"receipt_kind", "source_revision", "outcome", "summary"})
         if doc.get("receipt_kind") != "RUNTIME_OBSERVATION":
             fail("EVIDENCE_KIND_MISMATCH")
+        check_keys(doc, {"receipt_kind", "source_revision", "outcome", "summary"},
+                   {"receipt_kind", "source_revision", "outcome", "summary"})
         if doc.get("source_revision") != revision:
             fail("REVISION_MISMATCH")
         if doc.get("outcome") not in ("PASS", "OBSERVED"):
@@ -493,12 +493,24 @@ def check_evidence_root(index: dict, root: Path, revision: str,
 
 
 def evidence_digest(index: dict) -> str:
-    """Digest over sorted evidence id and sha256 pairs, one LF-terminated line each."""
+    """Digest over sorted evidence id, kind, ref, privacy and sha256.
+
+    One LF-terminated line per entry, sorted by evidence identifier.
+    """
     lines = []
     for eid in sorted(index):
-        digest = index[eid].get("sha256") or ""
-        lines.append(f"{eid}:{digest}\n")
+        entry = index[eid]
+        digest = entry.get("sha256") or ""
+        lines.append(
+            f"{eid}:{entry.get('kind')}:{entry.get('ref')}:"
+            f"{entry.get('privacy')}:{digest}\n")
     return hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
+
+
+def assessment_digest(doc) -> str:
+    """Digest over the canonical JSON form of the whole assessment record."""
+    canonical = json.dumps(doc, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def collection_digest(collection) -> str:
@@ -536,6 +548,7 @@ def load_operator_receipt(path: Path, doc, index, collection, target) -> dict:
         "scanner_sha256": collection.get("scanner_sha256"),
         "collection_sha256": collection_digest(collection),
         "evidence_digest": evidence_digest(index),
+        "assessment_sha256": assessment_digest(doc),
     }
     for key, value in expected.items():
         receipt_value = receipt.get(key)
@@ -874,8 +887,13 @@ def validate(doc, evidence_root: Path | None = None,
         enum_field(record.get("origin"), ORIGINS)
         short_str(record["summary"], 300)
         enum_field(record.get("outcome"), OUTCOMES)
-        if not ref_list(record["evidence_refs"], index):
+        record_refs = ref_list(record["evidence_refs"], index)
+        if not record_refs:
             fail("INVESTIGATION_WITHOUT_EVIDENCE")
+        if record["actor_role"] == "VERIFIER":
+            kinds = {index[r]["kind"] for r in record_refs}
+            if not kinds & {"SOURCE", "TEST", "RUNTIME"}:
+                fail("VERIFIER_WITHOUT_GROUNDED_EVIDENCE")
         targets = record["challenged_finding_ids"]
         if not isinstance(targets, list) or len(targets) > MAX_ITEMS:
             fail("INVALID_CHALLENGED_LIST")
@@ -1082,6 +1100,10 @@ def completion_blockers(doc, mode, status, phases, model, coverage, findings,
     if version == 1:
         add("LEGACY_SCHEMA_V1_LIMITED_TO_STRUCTURAL_VALIDITY")
     if collection is not None:
+        status_by_control = {item["control_id"]: item["status"] for item in coverage}
+        if any(status_by_control.get(control) != "TESTED"
+               for control in collection["required_control_ids"]):
+            add("REQUIRED_CONTROL_NOT_TESTED")
         if collection["scanner_status"] != "COMPLETE":
             add("SCANNER_COLLECTION_INCOMPLETE")
         if collection["truncated"]:

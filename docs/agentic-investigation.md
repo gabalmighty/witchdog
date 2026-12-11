@@ -124,6 +124,9 @@ Keep raw scan artifacts unchanged after collection.
 
 Every required control identifier must appear in coverage.
 An omitted required control fails structural validation.
+A required control must be `TESTED` for completion.
+Marking a required control not applicable free-texts past the profile.
+Non-required controls may close as not applicable with a reason.
 Record an omitted control as `UNKNOWN` or `DEFERRED` with a reason.
 Open coverage blocks completion and stays visible.
 
@@ -148,20 +151,27 @@ The receipt is one JSON object with these fields:
 - `scanner_sha256`: the collection scanner digest.
 - `collection_sha256`: the collection digest defined below.
 - `evidence_digest`: the evidence digest defined below.
+- `assessment_sha256`: the digest of the whole record, defined below.
 - `attestor_ref`: the operator reference, as free text.
 - `decision`: the string `ATTESTED`.
 
 Compute `evidence_digest` over sorted evidence entries.
-Join one `evidence_id:sha256` line per entry, each ending in LF.
+Join one line per entry, each ending in LF.
+Each line holds identifier, kind, ref, privacy, and SHA-256.
 Hash the UTF-8 text with SHA-256.
 Compute `collection_sha256` over canonical collection JSON.
 Canonical form uses sorted keys and no spaces.
 Hash that UTF-8 text with SHA-256.
+Compute `assessment_sha256` over the whole record the same way.
+That digest binds status, scope, findings, coverage, and runner.
+A post-signature change to any field fails the receipt match.
+Hash that UTF-8 text with SHA-256.
 
 The validator reads receipt digests and compares them exactly.
 The collection digest also attests the required coverage profile.
+The assessment digest binds the exact record the operator reviewed.
 A mismatch, a wrong decision, or a missing file fails validation.
-A match means the separate file agrees with the record.
+A match means the separate file agrees with the exact record bytes.
 The match does not cryptographically authenticate the attestor.
 Protect the channel that carries the receipt.
 Give the receipt path only to the validator CLI.
@@ -314,6 +324,9 @@ The separate operator receipt must match all bound digests.
 Without that receipt, the record stays structurally valid only.
 It does not qualify as an independently verified investigation.
 
+Each required control must also be `TESTED` for completion.
+A verifier record must cite grounded source, test, or runtime evidence.
+
 `DEEP_AUDIT` also needs a verifier-origin record.
 `DEEP_AUDIT` also needs four mandatory `TESTED` coverage areas.
 `VERIFIED_RETEST` also needs a complete retest block.
@@ -404,6 +417,9 @@ Each file is bounded to 1,000,000 bytes.
 Unique evidence files are bounded to 200 files.
 Total evidence bytes are bounded to 5,000,000 bytes.
 The reader rejects a file that changes during the read.
+Ancestor checks and file open are not atomic, as one residual risk.
+A local writer racing a directory swap could evade the ancestor check.
+The reader rechecks the opened file identity after open.
 
 ## Synthetic qualification
 
@@ -422,7 +438,12 @@ Adversarial checks cover these attacks:
 - A conditional refutation of a deserialization candidate.
 
 Each attack is held, blocked, or limited to structure.
-None qualifies as an independent investigation.
+No attack qualifies without a matching operator receipt.
+One residual remains, stated plainly below this list.
+A forged JSON receipt passes form checks alone.
+It qualifies only if the operator signs that forged evidence.
+The attestor must verify execution provenance before signing.
+Signed execution receipts are future work in WDG-INV-03.
 Executed assertions produce the synthetic test receipts.
 A test regenerates each receipt and compares it with the fixture.
 

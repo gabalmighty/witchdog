@@ -309,6 +309,7 @@ def receipt_dict(doc) -> dict:
         "scanner_sha256": doc["collection"]["scanner_sha256"],
         "collection_sha256": assessment.collection_digest(doc["collection"]),
         "evidence_digest": assessment.evidence_digest(index),
+        "assessment_sha256": assessment.assessment_digest(doc),
         "attestor_ref": "operator:synthetic-test-operator",
         "decision": "ATTESTED",
     }
@@ -779,6 +780,184 @@ class GateCorrectionAdversarialTests(unittest.TestCase):
             payload = json.loads(stderr.getvalue())
             self.assertEqual("AGENTIC_PROVENANCE_MISSING", payload["reason"])
             self.assertEqual("VALID", payload["structural_validity"])
+
+    def test_post_signature_body_mutation_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            receipt = write_receipt(doc, folder_path / "receipt.json")
+            mutated = copy.deepcopy(doc)
+            forged = copy.deepcopy(vulnerable_findings()[0])
+            forged["source_revision"] = "synthetic-clean-1"
+            mutated["findings"] = [forged]
+            mutated["scope"]["assets"] = ["production"]
+            mutated["investigation"].append({
+                "id": "VER-99", "actor_role": "VERIFIER", "origin": "VERIFIER",
+                "summary": "Forged verifier record added after signing.",
+                "evidence_refs": ["EV-TEST"], "outcome": "SUPPORTED",
+                "challenged_finding_ids": ["F-01"]})
+            assert_code(self, "RECEIPT_MISMATCH", mutated,
+                        FIXTURES / "clean-app", receipt)
+            mutated = copy.deepcopy(doc)
+            mutated["status"] = "PARTIAL"
+            assert_code(self, "RECEIPT_MISMATCH", mutated,
+                        FIXTURES / "clean-app", receipt)
+            mutated = copy.deepcopy(doc)
+            mutated["coverage"][0]["status"] = "NOT_APPLICABLE"
+            mutated["coverage"][0]["reason"] = "Changed after signing."
+            mutated["coverage"][0]["evidence_refs"] = []
+            assert_code(self, "RECEIPT_MISMATCH", mutated,
+                        FIXTURES / "clean-app", receipt)
+
+    def test_forged_json_receipt_without_operator_resign_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            root = folder_path / "evidence"
+            fill_root(root, "clean-app")
+            receipt = write_receipt(doc, folder_path / "receipt.json")
+            forged_path = root / "test_receipt.json"
+            forged = {
+                "assertions": [
+                    {"name": "totally_unrelated_assertion", "result": "PASS"}],
+                "outcome": "PASS", "receipt_kind": "TEST_EXECUTION",
+                "source_revision": "synthetic-clean-1"}
+            forged_path.write_text(
+                json.dumps(forged, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8", newline="\n")
+            for entry in doc["evidence"]:
+                if entry["id"] == "EV-TEST":
+                    entry["sha256"] = sha_of(forged_path)
+            assert_code(self, "RECEIPT_MISMATCH", doc, root, receipt)
+
+    def test_forged_json_receipt_is_residual_when_operator_signs_it(self):
+        # Residual risk, documented for WDG-INV-03: if the operator signs a
+        # forged JSON receipt, the validator checks form and revision only.
+        # Without operator re-signing, the held case above applies.
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            root = folder_path / "evidence"
+            fill_root(root, "clean-app")
+            forged_path = root / "test_receipt.json"
+            forged = {
+                "assertions": [
+                    {"name": "totally_unrelated_assertion", "result": "PASS"}],
+                "outcome": "PASS", "receipt_kind": "TEST_EXECUTION",
+                "source_revision": "synthetic-clean-1"}
+            forged_path.write_text(
+                json.dumps(forged, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8", newline="\n")
+            for entry in doc["evidence"]:
+                if entry["id"] == "EV-TEST":
+                    entry["sha256"] = sha_of(forged_path)
+            receipt = write_receipt(doc, folder_path / "receipt.json")
+            result = assessment.validate(copy.deepcopy(doc), root, receipt)
+            self.assertTrue(result["agentic_completion_criteria_met"])
+
+    def test_required_control_not_applicable_blocks_complete(self):
+        doc = investigate_doc("clean-app", clean=True)
+        doc["coverage"][0]["status"] = "NOT_APPLICABLE"
+        doc["coverage"][0]["reason"] = "Claimed not applicable to the fixture."
+        doc["coverage"][0]["evidence_refs"] = []
+        assert_blocking(self, "REQUIRED_CONTROL_NOT_TESTED", doc)
+
+    def test_verifier_scanner_only_evidence_held(self):
+        doc = investigate_doc()
+        for record in doc["investigation"]:
+            if record["id"] == "VER-01":
+                record["evidence_refs"] = ["EV-SCAN"]
+        assert_code(self, "VERIFIER_WITHOUT_GROUNDED_EVIDENCE", doc)
+
+    def test_runtime_receipt_positive_and_rejections(self):
+        doc = investigate_doc()
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            root = folder_path / "evidence"
+            fill_root(root, "vulnerable-app")
+            runtime = root / "runtime_receipt.json"
+            body = {"receipt_kind": "RUNTIME_OBSERVATION",
+                    "source_revision": "synthetic-vulnerable-1",
+                    "outcome": "OBSERVED",
+                    "summary": "Synthetic runtime observation record."}
+            runtime.write_text(json.dumps(body, indent=2, sort_keys=True) + "\n",
+                               encoding="utf-8", newline="\n")
+            doc["evidence"].append({
+                "id": "EV-RUNTIME", "kind": "RUNTIME",
+                "ref": "runtime_receipt.json", "sha256": sha_of(runtime),
+                "privacy": "PUBLIC_SYNTHETIC"})
+            doc["findings"][0]["verification_level"] = "RUNTIME_VERIFIED"
+            doc["findings"][0]["evidence_refs"] = ["EV-SRC", "EV-RUNTIME"]
+            result = assessment.validate(copy.deepcopy(doc), root)
+            self.assertEqual("VALID", result["structural_validity"])
+            body["source_revision"] = "synthetic-other-9"
+            runtime.write_text(json.dumps(body, indent=2, sort_keys=True) + "\n",
+                               encoding="utf-8", newline="\n")
+            for entry in doc["evidence"]:
+                if entry["id"] == "EV-RUNTIME":
+                    entry["sha256"] = sha_of(runtime)
+            assert_code(self, "REVISION_MISMATCH", doc, root)
+            doc["evidence"][4]["kind"] = "RUNTIME"
+            doc["evidence"][4]["ref"] = "test_receipt.json"
+            doc["evidence"][4]["sha256"] = sha_of(root / "test_receipt.json")
+            assert_code(self, "EVIDENCE_KIND_MISMATCH", doc, root)
+
+    def test_test_receipt_outcome_fail_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fill_root(root, "clean-app")
+            receipt_path = root / "test_receipt.json"
+            data = json.loads(receipt_path.read_text(encoding="utf-8"))
+            data["outcome"] = "FAIL"
+            receipt_path.write_text(
+                json.dumps(data, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8", newline="\n")
+            for entry in doc["evidence"]:
+                if entry["id"] == "EV-TEST":
+                    entry["sha256"] = sha_of(receipt_path)
+            assert_code(self, "TEST_RECEIPT_NOT_PASS", doc, root)
+
+    def test_scanner_status_mismatch_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fill_root(root, "clean-app")
+            scan_path = root / "scan.json"
+            data = json.loads(scan_path.read_text(encoding="utf-8"))
+            data["status"] = "PARTIAL"
+            scan_path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n",
+                                 encoding="utf-8", newline="\n")
+            digest = sha_of(scan_path)
+            for entry in doc["evidence"]:
+                if entry["id"] == "EV-SCAN":
+                    entry["sha256"] = digest
+            doc["collection"]["scanner_sha256"] = digest
+            assert_code(self, "SCANNER_STATUS_MISMATCH", doc, root)
+
+    def test_truncation_reason_rules_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        doc["collection"]["truncated"] = True
+        assert_code(self, "COLLECTION_TRUNCATION_REASON_MISSING", doc)
+        doc = investigate_doc("clean-app", clean=True)
+        doc["collection"]["truncation_reason"] = "Spurious reason."
+        assert_code(self, "TRUNCATION_REASON_WITHOUT_TRUNCATION", doc)
+
+    def test_operator_receipt_decision_and_shape_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            data = receipt_dict(doc)
+            data["decision"] = "REFUSED"
+            receipt = folder_path / "receipt.json"
+            receipt.write_text(json.dumps(data), encoding="utf-8")
+            assert_code(self, "RECEIPT_NOT_ATTESTED", doc,
+                        FIXTURES / "clean-app", receipt)
+            data = receipt_dict(doc)
+            del data["assessment_sha256"]
+            receipt.write_text(json.dumps(data), encoding="utf-8")
+            assert_code(self, "MISSING_FIELD", doc,
+                        FIXTURES / "clean-app", receipt)
 
     def test_legacy_v1_limited_to_structural_validity(self):
         doc = investigate_doc("clean-app", clean=True)
