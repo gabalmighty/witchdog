@@ -1,0 +1,3 @@
+Synthetic verifier notes for WDG-INV-01.
+Tenant and approval checks are present in the clean fixture.
+No real secrets or client data appear in this file.

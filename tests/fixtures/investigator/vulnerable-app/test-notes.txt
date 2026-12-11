@@ -1,0 +1,3 @@
+Synthetic verifier notes for WDG-INV-01.
+The pickle gate rejects unsigned data before the load call.
+No real secrets or client data appear in this file.

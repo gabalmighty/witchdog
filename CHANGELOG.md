@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- Investigation modes: BASELINE, INVESTIGATE, DEEP_AUDIT, VERIFIED_RETEST.
+- Assessment schema v1 and validator in `tools/assessment.py`.
+- Synthetic investigator fixtures for auth, workflow, and privacy checks.
+
 ### Fixed
 
 - EPSS errors now name the URL error reason type.
