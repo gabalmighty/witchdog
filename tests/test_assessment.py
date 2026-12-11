@@ -862,6 +862,78 @@ class GateCorrectionAdversarialTests(unittest.TestCase):
         doc["coverage"][0]["evidence_refs"] = []
         assert_blocking(self, "REQUIRED_CONTROL_NOT_TESTED", doc)
 
+    def test_duplicate_required_control_entry_blocks_any_order(self):
+        for position in (0, -1):
+            doc = investigate_doc("clean-app", clean=True)
+            duplicate = {
+                "id": "COV-AUTHZ-DUP", "control_id": "D04",
+                "surface": "export_orders", "area": "authorization",
+                "status": "NOT_APPLICABLE", "evidence_refs": [],
+                "reason": "Duplicate entry claims not applicable."}
+            if position == 0:
+                doc["coverage"].insert(0, duplicate)
+            else:
+                doc["coverage"].append(duplicate)
+            assert_blocking(self, "REQUIRED_CONTROL_NOT_TESTED", doc)
+
+    def test_receipt_inside_evidence_root_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            root = folder_path / "evidence"
+            fill_root(root, "clean-app")
+            receipt = write_receipt(doc, root / "receipt.json")
+            assert_code(self, "RECEIPT_INSIDE_EVIDENCE_ROOT", doc, root, receipt)
+
+    def test_operator_receipt_field_negatives_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            receipt = Path(folder) / "receipt.json"
+            cases = [
+                ("receipt_version", 2, "RECEIPT_INVALID"),
+                ("scanner_sha256", "0" * 64, "RECEIPT_MISMATCH"),
+                ("collection_sha256", "0" * 64, "RECEIPT_MISMATCH"),
+                ("evidence_digest", "0" * 64, "RECEIPT_MISMATCH"),
+                ("attestor_ref", "", "INVALID_STRING"),
+            ]
+            for field, value, code in cases:
+                data = receipt_dict(doc)
+                data[field] = value
+                receipt.write_text(json.dumps(data), encoding="utf-8")
+                assert_code(self, code, doc, FIXTURES / "clean-app", receipt)
+
+    def test_forged_receipt_residual_supports_confirmed_finding(self):
+        # Residual only: the operator signs forged evidence. See the
+        # zero-finding residual test for the held without-re-sign case.
+        doc = investigate_doc("clean-app", clean=True)
+        finding = copy.deepcopy(vulnerable_findings()[0])
+        finding["source_revision"] = "synthetic-clean-1"
+        doc["findings"] = [finding]
+        doc["investigation"].append({
+            "id": "VER-01", "actor_role": "VERIFIER", "origin": "VERIFIER",
+            "summary": "Verifier cites the forged receipt.",
+            "evidence_refs": ["EV-TEST"], "outcome": "SUPPORTED",
+            "challenged_finding_ids": ["F-01"]})
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            root = folder_path / "evidence"
+            fill_root(root, "clean-app")
+            forged_path = root / "test_receipt.json"
+            forged = {
+                "assertions": [
+                    {"name": "totally_unrelated_assertion", "result": "PASS"}],
+                "outcome": "PASS", "receipt_kind": "TEST_EXECUTION",
+                "source_revision": "synthetic-clean-1"}
+            forged_path.write_text(
+                json.dumps(forged, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8", newline="\n")
+            for entry in doc["evidence"]:
+                if entry["id"] == "EV-TEST":
+                    entry["sha256"] = sha_of(forged_path)
+            receipt = write_receipt(doc, folder_path / "receipt.json")
+            result = assessment.validate(copy.deepcopy(doc), root, receipt)
+            self.assertTrue(result["agentic_completion_criteria_met"])
+
     def test_verifier_scanner_only_evidence_held(self):
         doc = investigate_doc()
         for record in doc["investigation"]:

@@ -140,6 +140,7 @@ Independent qualification needs a separate receipt file.
 Keep the receipt outside the evidence root.
 The receipt travels through an operator-controlled channel.
 The agent that wrote the assessment must not control that channel.
+The validator rejects a receipt path inside the evidence root.
 A file hash alone is not independent attestation.
 
 The receipt is one JSON object with these fields:
@@ -171,7 +172,9 @@ The validator reads receipt digests and compares them exactly.
 The collection digest also attests the required coverage profile.
 The assessment digest binds the exact record the operator reviewed.
 A mismatch, a wrong decision, or a missing file fails validation.
-A match means the separate file agrees with the exact record bytes.
+A match means the separate file agrees with the canonical record content.
+Key order and whitespace do not change that content.
+Array order does change the content and fails the match.
 The match does not cryptographically authenticate the attestor.
 Protect the channel that carries the receipt.
 Give the receipt path only to the validator CLI.

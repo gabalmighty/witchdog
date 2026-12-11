@@ -890,7 +890,7 @@ def validate(doc, evidence_root: Path | None = None,
         record_refs = ref_list(record["evidence_refs"], index)
         if not record_refs:
             fail("INVESTIGATION_WITHOUT_EVIDENCE")
-        if record["actor_role"] == "VERIFIER":
+        if version == 2 and record["actor_role"] == "VERIFIER":
             kinds = {index[r]["kind"] for r in record_refs}
             if not kinds & {"SOURCE", "TEST", "RUNTIME"}:
                 fail("VERIFIER_WITHOUT_GROUNDED_EVIDENCE")
@@ -981,6 +981,11 @@ def validate(doc, evidence_root: Path | None = None,
 
     receipt_matched = False
     receipt_info = None
+    if operator_receipt is not None and evidence_root is not None:
+        receipt_path = Path(os.path.abspath(operator_receipt))
+        root_path = Path(os.path.abspath(evidence_root))
+        if receipt_path == root_path or root_path in receipt_path.parents:
+            fail("RECEIPT_INSIDE_EVIDENCE_ROOT")
     if operator_receipt is not None:
         receipt_info = load_operator_receipt(operator_receipt, doc, index,
                                              collection, target)
@@ -1100,9 +1105,9 @@ def completion_blockers(doc, mode, status, phases, model, coverage, findings,
     if version == 1:
         add("LEGACY_SCHEMA_V1_LIMITED_TO_STRUCTURAL_VALIDITY")
     if collection is not None:
-        status_by_control = {item["control_id"]: item["status"] for item in coverage}
-        if any(status_by_control.get(control) != "TESTED"
-               for control in collection["required_control_ids"]):
+        required_set = set(collection["required_control_ids"])
+        if any(item["status"] != "TESTED" for item in coverage
+               if item["control_id"] in required_set):
             add("REQUIRED_CONTROL_NOT_TESTED")
         if collection["scanner_status"] != "COMPLETE":
             add("SCANNER_COLLECTION_INCOMPLETE")
