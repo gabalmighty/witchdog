@@ -53,6 +53,35 @@ class AlertTests(unittest.TestCase):
         self.assertEqual(result["status"], "HOLD")
         self.assertIn("BOT_PR_STALE", result["reasons"])
 
+    def test_fresh_bundle_downgrades_schedule_only_failure_to_warning(self):
+        result = intel_alert.audit_alert(
+            {"workflow_runs": [run("2026-12-10T08:00:00Z", "failure")]},
+            [], NOW, bundle_age_hours=2.0)
+        self.assertEqual(result["status"], "OK")
+        self.assertEqual(result["reasons"], [])
+        self.assertIn("SCHEDULE_LATEST_SCHEDULE_RUN_FAILED", result["warnings"])
+        self.assertEqual(result["bundle_age_hours"], 2.0)
+
+    def test_stale_bundle_keeps_schedule_failure_as_hold(self):
+        result = intel_alert.audit_alert(
+            {"workflow_runs": [run("2026-12-10T08:00:00Z", "failure")]},
+            [], NOW, bundle_age_hours=30.0)
+        self.assertEqual(result["status"], "HOLD")
+        self.assertIn("BUNDLE_STALE", result["reasons"])
+        self.assertIn("SCHEDULE_LATEST_SCHEDULE_RUN_FAILED", result["reasons"])
+
+    def test_future_and_unknown_bundle_are_hold(self):
+        future = intel_alert.audit_alert(
+            {"workflow_runs": [run("2026-12-10T08:00:00Z")]},
+            [], NOW, bundle_age_hours=-1.0)
+        self.assertIn("BUNDLE_FUTURE", future["reasons"])
+        unknown = intel_alert.audit_alert(
+            {"workflow_runs": [run("2026-12-10T08:00:00Z")]},
+            [], NOW, bundle_age_hours=float("inf"))
+        self.assertEqual(unknown["status"], "HOLD")
+        self.assertIn("BUNDLE_UNKNOWN", unknown["reasons"])
+        self.assertIsNone(unknown["bundle_age_hours"])
+
     def test_unexpected_pr_scope_rejected(self):
         pr = bot_pr("2026-12-10T10:00:00Z")
         pr["head"]["ref"] = "evil-branch"

@@ -62,8 +62,11 @@ jobs:
           lines = ["### Witch Dog intel freshness", "", f"- Status: **{packet['status']}**"]
           lines.append(f"- Last schedule success: {packet.get('last_schedule_success_utc') or 'none'}")
           lines.append(f"- Bot PR count: {packet.get('bot_pr_count')} (oldest age hours: {packet.get('bot_pr_age_hours')})")
+          lines.append(f"- Bundle age hours: {packet.get('bundle_age_hours')}")
           if packet.get("reasons"):
               lines.append("- Reasons: " + ", ".join(packet["reasons"]))
+          if packet.get("warnings"):
+              lines.append("- Warnings: " + ", ".join(packet["warnings"]))
           pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines) + "\n", encoding="utf-8")
           PY
 

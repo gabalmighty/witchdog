@@ -15,13 +15,15 @@ import argparse
 import datetime as dt
 import http.client
 import json
+import math
 import os
+import re
 import sys
 import urllib.request
 from pathlib import Path
 
 from intel_health import API_URL, audit_runs, fetch as fetch_runs_data
-from validate_intel import parse_json
+from validate_intel import parse_json, validate_timestamp
 
 REPO = "gabalmighty/witchdog"
 PRS_URL = (f"https://api.github.com/repos/{REPO}/pulls?state=open"
@@ -66,16 +68,45 @@ def audit_prs(data, now, max_age_hours=4.0):
     return sorted(set(reasons)), (max(ages) if ages else None)
 
 
-def audit_alert(runs_data, prs_data, now, max_age_hours=16.0, bot_pr_max_hours=4.0):
+def audit_alert(runs_data, prs_data, now, max_age_hours=16.0, bot_pr_max_hours=4.0,
+                bundle_age_hours=None):
+    """Combine schedule, PR-age, and bundle-freshness signals.
+
+    GitHub can drop scheduled events while push-triggered collections keep
+    data fresh. A schedule-only failure therefore becomes a warning when
+    the published bundle itself is fresh. Stale, future-dated, or
+    unverifiable bundles are always HOLD. `bundle_age_hours=None` keeps
+    the legacy schedule/PR-only behaviour for offline callers.
+    """
     schedule = audit_runs(runs_data, now, max_age_hours)
-    reasons = []
+    schedule_reasons = []
     if schedule["status"] != "OK":
-        reasons.append("SCHEDULE_" + str(schedule["reason"]))
+        schedule_reasons.append("SCHEDULE_" + str(schedule["reason"]))
+    reasons, warnings = [], []
+    bundle_fresh = False
+    if bundle_age_hours is not None:
+        if not math.isfinite(bundle_age_hours):
+            reasons.append("BUNDLE_UNKNOWN")
+        elif bundle_age_hours < 0:
+            reasons.append("BUNDLE_FUTURE")
+        elif bundle_age_hours > max_age_hours:
+            reasons.append("BUNDLE_STALE")
+        else:
+            bundle_fresh = True
+    if schedule_reasons:
+        if bundle_fresh:
+            warnings.extend(schedule_reasons)
+        else:
+            reasons.extend(schedule_reasons)
     pr_reasons, bot_age = audit_prs(prs_data, now, bot_pr_max_hours)
     reasons.extend(pr_reasons)
     return {
         "status": "HOLD" if reasons else "OK",
         "reasons": sorted(set(reasons)),
+        "warnings": sorted(set(warnings)),
+        "bundle_age_hours": (round(bundle_age_hours, 2)
+                             if bundle_age_hours is not None
+                             and math.isfinite(bundle_age_hours) else None),
         "last_schedule_success_utc": schedule.get("last_success_utc"),
         "schedule_age_hours": schedule.get("age_hours"),
         "bot_pr_age_hours": bot_age,
@@ -104,6 +135,43 @@ def fetch_prs():
     return _fetch_json(PRS_URL)
 
 
+MAIN_API = f"https://api.github.com/repos/{REPO}/commits/main"
+RAW_LATEST = f"https://raw.githubusercontent.com/{REPO}"
+
+
+def _fetch_raw(url, limit):
+    if not url.startswith(f"https://raw.githubusercontent.com/{REPO}/"):
+        raise ValueError("Bundle URL is not on the allowlist")
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            raise ValueError("Unexpected bundle redirect")
+
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "WitchDog-Intel-Alert/0.1"})
+    opener = urllib.request.build_opener(NoRedirect)
+    with opener.open(request, timeout=30) as result:
+        raw = result.read(limit + 1)
+        if result.status != 200 or len(raw) > limit:
+            raise ValueError("Unexpected bundle response")
+        return raw
+
+
+def fetch_bundle_age(now=None):
+    """Age in hours of the published snapshot on main. Raises on failure."""
+    if now is None:
+        now = dt.datetime.now(dt.timezone.utc)
+    meta = _fetch_json(MAIN_API, limit=20_000)
+    sha = meta.get("sha") if isinstance(meta, dict) else None
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("Invalid main commit reference")
+    document = parse_json(_fetch_raw(f"{RAW_LATEST}/{sha}/data/intel/latest.json",
+                                     8_000_000))
+    updated = document.get("updated_utc") if isinstance(document, dict) else None
+    validate_timestamp(updated)
+    issued = dt.datetime.fromisoformat(updated)
+    return (now - issued).total_seconds() / 3600.0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--max-age-hours", type=float, default=16.0)
@@ -116,13 +184,20 @@ def main(argv=None):
     if not 0.25 <= args.bot_pr_max_age_hours <= 48:
         parser.error("Bot PR age limit must be between 0.25 and 48 hours")
     try:
+        now = dt.datetime.now(dt.timezone.utc)
+        try:
+            bundle_age = fetch_bundle_age(now)
+        except (ValueError, OSError, http.client.HTTPException, OverflowError,
+                RecursionError):
+            bundle_age = math.inf
         result = audit_alert(
-            fetch_runs_data(), fetch_prs(),
-            dt.datetime.now(dt.timezone.utc),
-            args.max_age_hours, args.bot_pr_max_age_hours)
+            fetch_runs_data(), fetch_prs(), now,
+            args.max_age_hours, args.bot_pr_max_age_hours,
+            bundle_age_hours=bundle_age)
     except (ValueError, OSError, http.client.HTTPException, OverflowError,
             RecursionError):
         result = {"status": "HOLD", "reasons": ["ALERT_CHECK_FAILED"],
+                  "warnings": [], "bundle_age_hours": None,
                   "last_schedule_success_utc": None, "schedule_age_hours": None,
                   "bot_pr_age_hours": None, "bot_pr_count": None}
     text = json.dumps(result, sort_keys=True)
