@@ -22289,6 +22289,20 @@
       "vendor": "Ivanti"
     },
     {
+      "cve": "CVE-2026-105519",
+      "due_date": "2026-12-13",
+      "id": "cisa-kev:CVE-2026-105519",
+      "product": "Windows",
+      "published": "2026-12-10",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Microsoft Windows Internet Information Services (IIS) contains an improper resolution of path equivalence vulnerability that allows an unauthenticated attacker to execute code over a network. Successful exploitation requ",
+      "title": "Microsoft Windows Improper Resolution of Path Equivalence Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Microsoft"
+    },
+    {
       "cve": "CVE-2026-106931",
       "due_date": "2026-10-23",
       "id": "cisa-kev:CVE-2026-106931",
@@ -25609,6 +25623,15 @@
       "url": "https://radar.cloudflare.com/zero-wire/linux-ipv4-tcp-use-after-free"
     },
     {
+      "id": "zero-wire:microsoft-iis-forms-authentication-bypass@2026-12-10",
+      "published": "Thu, 10 Dec 2026 00:00:00 GMT",
+      "source": "cloudflare-zero-wire",
+      "source_kind": "CURATED_NEWS_NOT_PATCH_AUTHORITY",
+      "summary": "Prioritize patching. Microsoft released an out-of-band IIS security update, and CISA added the CVE to its Known Exploited Vulnerabilities catalog. Install Microsoft's December 10, 2026 out-of-band Windows update and the ",
+      "title": "Exploited Microsoft IIS flaw bypasses access restrictions in ASP.NET Forms authentication apps",
+      "url": "https://radar.cloudflare.com/zero-wire/microsoft-iis-forms-authentication-bypass"
+    },
+    {
       "id": "zero-wire:nginx2root@2026-11-18",
       "published": "Wed, 18 Nov 2026 00:00:00 GMT",
       "source": "cloudflare-zero-wire",
@@ -25695,5 +25718,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-10T20:04:36+00:00"
+  "updated_utc": "2026-12-11T15:40:05+00:00"
 }

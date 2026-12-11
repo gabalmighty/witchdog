@@ -1,11 +1,11 @@
 {
   "bundle": "witchdog-intel",
   "counts": {
-    "advisories": 1841,
-    "epss_scores": 1824,
-    "kev": 1824,
+    "advisories": 1843,
+    "epss_scores": 1825,
+    "kev": 1825,
     "npm_ranges": 20,
-    "zero_wire": 17
+    "zero_wire": 18
   },
   "files": {
     "data/intel/campaigns/developer-supply-chain-2026.json": {
@@ -13,18 +13,18 @@
       "size": 4167
     },
     "data/intel/epss.json": {
-      "sha256": "88b539631be6955f00dd1d44732dd45066357eb1aed0967f2cc99d4a1f0e419d",
-      "size": 230769
+      "sha256": "69dcf15d90c8f78a29f7cac68e40ca3088b1ecd1ef04a0d8824034dc928223a4",
+      "size": 230843
     },
     "data/intel/latest.json": {
-      "sha256": "a1a73d815ce1b71e2a3f28e1fceabebfaaaac812e876fb742cc3ef1f1bf2e50e",
-      "size": 1399353
+      "sha256": "21711615d040f0d773dbca2481b69bacde4616c896057ce8f078f5b8a1328b5a",
+      "size": 1400982
     },
     "data/intel/npm-advisories.json": {
-      "sha256": "a1d155d234496397c84334937e65640d1f3a2991988ac15e9007002e3881f3af",
+      "sha256": "a2ad1ec65d7a3ccb6f430d3a1c8c211f719f0094a7d032502931233c302f0f64",
       "size": 5247
     }
   },
-  "issued_utc": "2026-12-10T20:04:39+00:00",
+  "issued_utc": "2026-12-11T15:40:07+00:00",
   "schema_version": 1
 }
