@@ -875,6 +875,15 @@ class GateCorrectionAdversarialTests(unittest.TestCase):
             else:
                 doc["coverage"].append(duplicate)
             assert_blocking(self, "REQUIRED_CONTROL_NOT_TESTED", doc)
+        doc = investigate_doc("clean-app", clean=True)
+        doc["coverage"][0]["status"] = "NOT_APPLICABLE"
+        doc["coverage"][0]["reason"] = "Original entry claims not applicable."
+        doc["coverage"][0]["evidence_refs"] = []
+        doc["coverage"].append({
+            "id": "COV-AUTHZ-DUP", "control_id": "D04",
+            "surface": "export_orders", "area": "authorization",
+            "status": "TESTED", "evidence_refs": ["EV-SRC"], "reason": ""})
+        assert_blocking(self, "REQUIRED_CONTROL_NOT_TESTED", doc)
 
     def test_receipt_inside_evidence_root_held(self):
         doc = investigate_doc("clean-app", clean=True)
@@ -894,6 +903,9 @@ class GateCorrectionAdversarialTests(unittest.TestCase):
                 ("scanner_sha256", "0" * 64, "RECEIPT_MISMATCH"),
                 ("collection_sha256", "0" * 64, "RECEIPT_MISMATCH"),
                 ("evidence_digest", "0" * 64, "RECEIPT_MISMATCH"),
+                ("assessment_sha256", "0" * 64, "RECEIPT_MISMATCH"),
+                ("target_reference", "synthetic/other", "RECEIPT_MISMATCH"),
+                ("source_revision", "synthetic-other-9", "RECEIPT_MISMATCH"),
                 ("attestor_ref", "", "INVALID_STRING"),
             ]
             for field, value, code in cases:
@@ -901,6 +913,29 @@ class GateCorrectionAdversarialTests(unittest.TestCase):
                 data[field] = value
                 receipt.write_text(json.dumps(data), encoding="utf-8")
                 assert_code(self, code, doc, FIXTURES / "clean-app", receipt)
+            data = receipt_dict(doc)
+            del data["attestor_ref"]
+            receipt.write_text(json.dumps(data), encoding="utf-8")
+            assert_code(self, "MISSING_FIELD", doc,
+                        FIXTURES / "clean-app", receipt)
+
+    def test_receipt_inside_root_short_name_alias_held(self):
+        if os.name != "nt":
+            self.skipTest("Windows short names only")
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            root = folder_path / "evidence"
+            fill_root(root, "clean-app")
+            receipt = write_receipt(doc, root / "receipt.json")
+            import ctypes
+            buffer = ctypes.create_unicode_buffer(1024)
+            length = ctypes.windll.kernel32.GetShortPathNameW(
+                str(root), buffer, 1024)
+            if not length or buffer.value == str(root):
+                self.skipTest("no distinct short path for evidence root")
+            assert_code(self, "RECEIPT_INSIDE_EVIDENCE_ROOT", doc,
+                        Path(buffer.value), receipt)
 
     def test_forged_receipt_residual_supports_confirmed_finding(self):
         # Residual only: the operator signs forged evidence. See the

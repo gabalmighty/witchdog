@@ -982,9 +982,13 @@ def validate(doc, evidence_root: Path | None = None,
     receipt_matched = False
     receipt_info = None
     if operator_receipt is not None and evidence_root is not None:
-        receipt_path = Path(os.path.abspath(operator_receipt))
-        root_path = Path(os.path.abspath(evidence_root))
-        if receipt_path == root_path or root_path in receipt_path.parents:
+        receipt_path = Path(os.path.realpath(operator_receipt))
+        root_path = Path(os.path.realpath(evidence_root))
+        try:
+            common = os.path.commonpath([str(root_path), str(receipt_path)])
+        except ValueError:
+            common = None
+        if common is not None and os.path.normcase(common) == os.path.normcase(str(root_path)):
             fail("RECEIPT_INSIDE_EVIDENCE_ROOT")
     if operator_receipt is not None:
         receipt_info = load_operator_receipt(operator_receipt, doc, index,
