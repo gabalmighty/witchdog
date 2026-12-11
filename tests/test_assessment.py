@@ -3,12 +3,17 @@
 These tests qualify the schema and validator against synthetic fixtures.
 They do not qualify a live model. Live-agent qualification stays UNKNOWN
 unless an approved model run is recorded out of band.
+
+The result reports four separate axes: structural validity, evidence
+integrity, investigation receipt status, and independent qualification.
+A structurally valid record is not an independently qualified record.
 """
 import copy
 import hashlib
 import io
 import json
 import contextlib
+import os
 import shutil
 import subprocess
 import sys
@@ -36,8 +41,8 @@ def evidence_index(app: str) -> list:
          "sha256": sha_of(base / "config.example.py"), "privacy": "PUBLIC_SYNTHETIC"},
         {"id": "EV-SCAN", "kind": "SCANNER", "ref": "scan.json",
          "sha256": sha_of(base / "scan.json"), "privacy": "PUBLIC_SYNTHETIC"},
-        {"id": "EV-TEST", "kind": "TEST", "ref": "test-notes.txt",
-         "sha256": sha_of(base / "test-notes.txt"), "privacy": "PUBLIC_SYNTHETIC"},
+        {"id": "EV-TEST", "kind": "TEST", "ref": "test_receipt.json",
+         "sha256": sha_of(base / "test_receipt.json"), "privacy": "PUBLIC_SYNTHETIC"},
     ]
 
 
@@ -78,6 +83,20 @@ def coverage_entries() -> list:
     ]
 
 
+def finding_fields(severity, level, expected, observed, impact,
+                   remediation, regression, candidate=""):
+    return {
+        "severity": severity,
+        "verification_level": level,
+        "expected_behavior": expected,
+        "observed_behavior": observed,
+        "impact": impact,
+        "remediation": remediation,
+        "regression_criteria": regression,
+        "scanner_candidate_id": candidate,
+    }
+
+
 def vulnerable_findings() -> list:
     return [
         {"id": "F-01", "control_id": "AUTH-05",
@@ -87,7 +106,15 @@ def vulnerable_findings() -> list:
          "evidence_refs": ["EV-SRC", "EV-TEST"],
          "prerequisites": ["Actor can call the order read operation"],
          "confidence": "HIGH", "disposition": "CONFIRMED",
-         "mitigating_controls": []},
+         "mitigating_controls": [],
+         **finding_fields(
+             "HIGH", "TEST_VERIFIED",
+             "An actor reads only own-tenant orders.",
+             "A cross-tenant read returned the foreign order in the synthetic run.",
+             "An actor can read another tenant order data.",
+             "Add a server-side tenant check on the read path.",
+             "The synthetic cross_tenant_read_allowed assertion must fail after the fix "
+             "and cross_tenant_read_rejected must pass.")},
         {"id": "F-02", "control_id": "D19",
          "title": "Requester can approve the own order",
          "discovery_origin": "AGENT_INVESTIGATION",
@@ -95,17 +122,38 @@ def vulnerable_findings() -> list:
          "evidence_refs": ["EV-SRC", "EV-TEST"],
          "prerequisites": ["Clerk role can reach the approval operation"],
          "confidence": "MEDIUM", "disposition": "CONFIRMED",
-         "mitigating_controls": []},
+         "mitigating_controls": [],
+         **finding_fields(
+             "MEDIUM", "TEST_VERIFIED",
+             "A requester never approves the own order.",
+             "The requester approved the own pending order in the synthetic run.",
+             "Workflow separation fails for order approval.",
+             "Block self-approval on the server approval path.",
+             "The synthetic self_approval_allowed assertion must fail after the fix "
+             "and self_approval_rejected must pass.")},
         {"id": "F-03", "control_id": "D09-PY-PICKLE",
          "title": "Pickle load of cached report bytes",
          "discovery_origin": "DETERMINISTIC_SCANNER",
          "source_revision": "synthetic-vulnerable-1",
          "evidence_refs": ["EV-SCAN", "EV-SRC"],
-         "prerequisites": ["Attacker controls cached report bytes"],
-         "confidence": "MEDIUM", "disposition": "REFUTED",
+         "prerequisites": ["Attacker controls cached report bytes",
+                           "Key trust for the signature key is not established",
+                           "All pickle entrypoints are not established"],
+         "confidence": "MEDIUM", "disposition": "CANDIDATE",
          "mitigating_controls": [
              {"summary": "Signature check runs before the pickle load.",
-              "evidence_refs": ["EV-SRC"]}]},
+              "evidence_refs": ["EV-SRC"]}],
+         **finding_fields(
+             "HIGH", "CONDITIONAL",
+             "Only bytes signed under a trusted key reach the pickle load.",
+             "A signature gate precedes the load; key trust and all "
+             "entrypoints remain unestablished in the evidence.",
+             "Untrusted signed bytes could reach unsafe deserialization.",
+             "Establish key trust and enumerate every loader entrypoint, "
+             "or replace pickle with a safe format.",
+             "A test with an untrusted key must reject before load, and a "
+             "source audit must list no other pickle entrypoint.",
+             "SCAN-PICKLE-01")},
     ]
 
 
@@ -126,6 +174,28 @@ def vulnerable_records() -> list:
     ]
 
 
+def collection_for(app: str, clean: bool) -> dict:
+    if clean:
+        candidates = []
+        dispositions = []
+    else:
+        candidates = ["SCAN-PICKLE-01"]
+        dispositions = [{
+            "candidate_id": "SCAN-PICKLE-01", "finding_id": "F-03",
+            "reason": "Challenged: signature gate present; key trust and all "
+                      "entrypoints unestablished, so the candidate stays open."}]
+    return {
+        "scanner_evidence_id": "EV-SCAN",
+        "scanner_sha256": sha_of(FIXTURES / app / "scan.json"),
+        "scanner_status": "COMPLETE",
+        "candidate_ids": candidates,
+        "candidate_dispositions": dispositions,
+        "required_control_ids": ["D04", "D19", "D09", "D18", "E01"],
+        "truncated": False,
+        "truncation_reason": "",
+    }
+
+
 def investigate_doc(app="vulnerable-app", clean=False) -> dict:
     revision = "synthetic-clean-1" if clean else "synthetic-vulnerable-1"
     if clean:
@@ -142,20 +212,27 @@ def investigate_doc(app="vulnerable-app", clean=False) -> dict:
              "evidence_refs": ["EV-SRC"], "outcome": "NOT_SUPPORTED",
              "challenged_finding_ids": []},
         ]
+        status = "COMPLETE"
+        runner = {"model": "UNKNOWN", "tool_version": "assessment-test",
+                  "attestation": "OPERATOR_RECORDED", "provenance": "HUMAN_ASSISTED"}
     else:
         findings = vulnerable_findings()
         records = vulnerable_records()
-    doc = {
-        "schema_version": 1,
+        status = "PARTIAL"
+        runner = {"model": "UNKNOWN", "tool_version": "assessment-test",
+                  "attestation": "UNVERIFIED", "provenance": "HUMAN_ASSISTED"}
+    return {
+        "schema_version": 2,
         "assessment_id": "WDG-INV-01-SYNTHETIC",
         "mode": "INVESTIGATE",
-        "status": "COMPLETE",
+        "status": status,
         "publication": "PRIVATE",
         "target": {"kind": "repository", "reference": f"synthetic/{app}",
                    "source_revision": revision},
         "scope": {"approved_by_ref": "WDG-INV-01-synthetic-approval",
                   "assets": [f"tests/fixtures/investigator/{app}/app.py"],
                   "excluded": ["production"]},
+        "collection": collection_for(app, clean),
         "phases": {
             "collection": {"status": "COMPLETE", "evidence_refs": ["EV-SCAN"]},
             "investigation": {"status": "COMPLETE", "evidence_refs": ["EV-SRC"]},
@@ -168,20 +245,21 @@ def investigate_doc(app="vulnerable-app", clean=False) -> dict:
         "investigation": records,
         "budgets": {"time_minutes": 10, "model_calls": 0, "requests": 0,
                     "exhausted": False, "exhausted_reason": ""},
-        "runner": {"model": "UNKNOWN", "tool_version": "assessment-test",
-                   "attestation": "UNVERIFIED"},
+        "runner": runner,
         "limitations": [
             "Synthetic fixture only. No deployed system was tested.",
             "Schema validation is not proof an investigation happened.",
+            "The pickle candidate stays conditional: key trust and all "
+            "entrypoints are not established.",
         ],
         "evidence": evidence_index(app),
     }
-    return doc
 
 
 def baseline_doc() -> dict:
     doc = investigate_doc()
     doc["mode"] = "BASELINE"
+    doc["status"] = "COMPLETE"
     doc["application_model"] = {
         "status": "NOT_APPLICABLE", "assets": [], "actors": [],
         "trust_boundaries": [], "sensitive_operations": [], "invariants": [],
@@ -197,12 +275,23 @@ def baseline_doc() -> dict:
          "title": "Pickle load of cached report bytes",
          "discovery_origin": "DETERMINISTIC_SCANNER",
          "source_revision": "synthetic-vulnerable-1",
-         "evidence_refs": ["EV-SCAN"],
+         "evidence_refs": ["EV-SCAN", "EV-SRC"],
          "prerequisites": ["Attacker controls cached report bytes"],
          "confidence": "MEDIUM", "disposition": "CANDIDATE",
-         "mitigating_controls": []},
+         "mitigating_controls": [],
+         **finding_fields(
+             "HIGH", "SOURCE_VERIFIED",
+             "Only signed bytes from a trusted key reach the pickle load.",
+             "The scanner flagged a pickle load in the source.",
+             "Untrusted bytes could reach unsafe deserialization.",
+             "Establish key trust or replace pickle with a safe format.",
+             "An untrusted-key test must reject before load.",
+             "SCAN-PICKLE-01")},
     ]
     doc["investigation"] = []
+    doc["runner"] = {"model": "UNKNOWN", "tool_version": "assessment-test",
+                     "attestation": "UNVERIFIED", "provenance": "DETERMINISTIC_ONLY"}
+    doc["collection"]["required_control_ids"] = []
     doc["coverage"] = [
         {"id": "COV-INJECTION", "control_id": "D09", "surface": "load_cached_report", "area": "injection",
          "status": "TESTED", "evidence_refs": ["EV-SCAN"], "reason": ""},
@@ -210,31 +299,107 @@ def baseline_doc() -> dict:
     return doc
 
 
-def assert_code(testcase, code, doc, root=None):
+def receipt_dict(doc) -> dict:
+    index = {entry["id"]: entry for entry in doc["evidence"]}
+    return {
+        "receipt_version": 1,
+        "assessment_id": doc["assessment_id"],
+        "target_reference": doc["target"]["reference"],
+        "source_revision": doc["target"]["source_revision"],
+        "scanner_sha256": doc["collection"]["scanner_sha256"],
+        "collection_sha256": assessment.collection_digest(doc["collection"]),
+        "evidence_digest": assessment.evidence_digest(index),
+        "attestor_ref": "operator:synthetic-test-operator",
+        "decision": "ATTESTED",
+    }
+
+
+def write_receipt(doc, path: Path) -> Path:
+    path.write_text(json.dumps(receipt_dict(doc), indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8", newline="\n")
+    return path
+
+
+def fill_root(root: Path, app="vulnerable-app"):
+    root.mkdir(parents=True, exist_ok=True)
+    for name in ("app.py", "config.example.py", "scan.json", "test_receipt.json"):
+        shutil.copyfile(FIXTURES / app / name, root / name)
+
+
+def assert_code(testcase, code, doc, root=None, receipt=None):
     with testcase.assertRaises(assessment.AssessmentError) as caught:
-        assessment.validate(copy.deepcopy(doc), root)
+        assessment.validate(copy.deepcopy(doc), root, receipt)
     testcase.assertEqual(code, caught.exception.code)
 
 
-class CompletionCriteriaTests(unittest.TestCase):
-    def test_investigate_complete_meets_agentic_criteria(self):
-        result = assessment.validate(investigate_doc(), FIXTURES / "vulnerable-app")
-        self.assertTrue(result["agentic_completion_criteria_met"])
-        self.assertEqual("AGENTIC_INVESTIGATION", result["completion_kind"])
-        self.assertEqual("SCHEMA_VALIDATED_NOT_INDEPENDENT_PROOF", result["assurance"])
-        self.assertFalse(result["authority_granted"])
-        self.assertEqual(3, result["counts"]["findings"])
+def assert_blocking(testcase, code, doc, root=None, receipt=None):
+    result = assessment.validate(copy.deepcopy(doc), root, receipt)
+    testcase.assertIn(code, result["completion"]["blocking_reasons"])
+    testcase.assertFalse(result["completion"]["criteria_met"])
+    testcase.assertFalse(result["agentic_completion_criteria_met"])
+    return result
 
-    def test_clean_assessment_meets_criteria_without_findings(self):
-        result = assessment.validate(
-            investigate_doc("clean-app", clean=True), FIXTURES / "clean-app")
+
+class QualifiedCompleteTests(unittest.TestCase):
+    def test_clean_human_assisted_complete_with_receipt_qualifies(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "evidence"
+            fill_root(root, "clean-app")
+            receipt = write_receipt(doc, Path(folder) / "receipt.json")
+            result = assessment.validate(copy.deepcopy(doc), root, receipt)
+        self.assertEqual("VALID", result["structural_validity"])
+        self.assertEqual("VERIFIED", result["evidence_integrity"]["status"])
+        self.assertEqual("OPERATOR_RECEIPT_MATCHED",
+                         result["investigation_receipt"]["status"])
+        self.assertEqual("HUMAN_ASSISTED",
+                         result["investigation_receipt"]["provenance"])
+        self.assertTrue(result["completion"]["criteria_met"])
         self.assertTrue(result["agentic_completion_criteria_met"])
+        self.assertEqual("OPERATOR_ATTESTED",
+                         result["independent_qualification"]["status"])
+        self.assertEqual("AGENTIC_INVESTIGATION", result["completion_kind"])
+        self.assertFalse(result["authority_granted"])
         self.assertEqual(0, result["counts"]["findings"])
+
+    def test_clean_complete_without_receipt_is_not_qualified(self):
+        doc = investigate_doc("clean-app", clean=True)
+        result = assessment.validate(copy.deepcopy(doc), FIXTURES / "clean-app")
+        self.assertEqual("VALID", result["structural_validity"])
+        self.assertTrue(result["completion"]["criteria_met"])
+        self.assertEqual("OPERATOR_RECORDED_IN_RECORD",
+                         result["investigation_receipt"]["status"])
+        self.assertEqual("NOT_QUALIFIED",
+                         result["independent_qualification"]["status"])
+        self.assertIn("OPERATOR_RECEIPT_MISSING",
+                      result["independent_qualification"]["blocking_reasons"])
+        self.assertFalse(result["agentic_completion_criteria_met"])
+        self.assertEqual(0, doc["budgets"]["model_calls"])
+
+    def test_vulnerable_partial_preserves_conditional_candidate(self):
+        result = assessment.validate(investigate_doc(), FIXTURES / "vulnerable-app")
+        self.assertEqual("VALID", result["structural_validity"])
+        self.assertEqual("VERIFIED", result["evidence_integrity"]["status"])
+        self.assertEqual("SELF_DECLARED", result["investigation_receipt"]["status"])
+        self.assertFalse(result["completion"]["criteria_met"])
+        self.assertFalse(result["agentic_completion_criteria_met"])
+        self.assertEqual("NOT_QUALIFIED",
+                         result["independent_qualification"]["status"])
+        self.assertEqual(3, result["counts"]["findings"])
+        self.assertEqual(0, result["counts"]["unresolved_candidates"])
+        self.assertIn("CONDITIONAL_FINDING_OPEN",
+                      result["completion"]["blocking_reasons"])
+        self.assertIn("AGENTIC_COMPLETE_WITH_OPEN_CANDIDATE",
+                      result["completion"]["blocking_reasons"])
 
     def test_baseline_only_never_meets_agentic_criteria(self):
         result = assessment.validate(baseline_doc())
+        self.assertEqual("VALID", result["structural_validity"])
+        self.assertTrue(result["completion"]["criteria_met"])
         self.assertFalse(result["agentic_completion_criteria_met"])
         self.assertEqual("BASELINE_ONLY", result["completion_kind"])
+        self.assertEqual("NONE", result["investigation_receipt"]["status"])
+        self.assertEqual("REFERENCES_ONLY", result["evidence_integrity"]["status"])
 
     def test_baseline_cli_require_agentic_holds(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -245,57 +410,88 @@ class CompletionCriteriaTests(unittest.TestCase):
                 code = assessment.main(
                     ["--assessment", str(path), "--require-agentic"])
             self.assertEqual(2, code)
-            self.assertEqual(
-                {"status": "HOLD", "reason": "AGENTIC_QUALIFICATION_REQUIRED"},
-                json.loads(stderr.getvalue()))
+            payload = json.loads(stderr.getvalue())
+            self.assertEqual("HOLD", payload["status"])
+            self.assertEqual("AGENTIC_QUALIFICATION_REQUIRED", payload["reason"])
+            self.assertEqual("VALID", payload["structural_validity"])
+            self.assertEqual("NOT_QUALIFIED", payload["independent_qualification"])
 
-    def test_investigate_without_investigator_record_rejected(self):
-        doc = investigate_doc()
+    def test_clean_cli_with_receipt_passes_require_agentic(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            path = folder_path / "clean.json"
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            root = folder_path / "evidence"
+            fill_root(root, "clean-app")
+            receipt = write_receipt(doc, folder_path / "receipt.json")
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                code = assessment.main([
+                    "--assessment", str(path), "--evidence-root", str(root),
+                    "--operator-receipt", str(receipt), "--require-agentic"])
+            self.assertEqual(0, code)
+            result = json.loads(stdout.getvalue())
+            self.assertTrue(result["agentic_completion_criteria_met"])
+
+    def test_investigate_without_investigator_record_blocks(self):
+        doc = investigate_doc("clean-app", clean=True)
         doc["investigation"] = [r for r in doc["investigation"]
                                 if r["origin"] != "AGENT_INVESTIGATION"]
-        assert_code(self, "AGENTIC_WITHOUT_INVESTIGATOR_RECORD", doc)
+        assert_blocking(self, "AGENTIC_WITHOUT_INVESTIGATOR_RECORD", doc)
 
     def test_scanner_finding_must_be_challenged(self):
         doc = investigate_doc()
+        doc["status"] = "COMPLETE"
         for record in doc["investigation"]:
             record["challenged_finding_ids"] = [
                 item for item in record["challenged_finding_ids"]
                 if item != "F-03"]
-        assert_code(self, "SCANNER_FINDING_NOT_CHALLENGED", doc)
+        assert_blocking(self, "SCANNER_FINDING_NOT_CHALLENGED", doc)
 
     def test_refuted_needs_mitigating_control(self):
         doc = investigate_doc()
+        doc["findings"][2]["disposition"] = "REFUTED"
+        doc["findings"][2]["verification_level"] = "SOURCE_VERIFIED"
+        doc["findings"][2]["evidence_refs"] = ["EV-SRC"]
         doc["findings"][2]["mitigating_controls"] = []
         assert_code(self, "REFUTED_WITHOUT_MITIGATING_CONTROL", doc)
 
     def test_confirmed_scanner_needs_independent_evidence(self):
         doc = investigate_doc()
         doc["findings"][2]["disposition"] = "CONFIRMED"
+        doc["findings"][2]["verification_level"] = "TEST_VERIFIED"
         doc["findings"][2]["evidence_refs"] = ["EV-SCAN"]
         doc["findings"][2]["confidence"] = "HIGH"
-        assert_code(self, "SCANNER_CONFIRMED_WITHOUT_INDEPENDENT_EVIDENCE", doc)
-        doc["findings"][2]["evidence_refs"] = ["EV-SCAN", "EV-SRC"]
-        assert_code(self, "CONFIRMED_WITHOUT_TEST_OR_RUNTIME_EVIDENCE", doc)
+        assert_code(self, "VERIFICATION_LEVEL_EVIDENCE_MISMATCH", doc)
+        doc["findings"][2]["evidence_refs"] = ["EV-SCAN", "EV-TEST"]
+        doc["collection"]["candidate_dispositions"][0]["finding_id"] = "F-03"
+        result = assessment.validate(copy.deepcopy(doc))
+        self.assertEqual("VALID", result["structural_validity"])
 
-    def test_confirmed_needs_test_or_runtime_evidence(self):
+    def test_confirmed_needs_test_verification_level(self):
         doc = investigate_doc()
         doc["findings"][0]["evidence_refs"] = ["EV-SRC"]
-        assert_code(self, "CONFIRMED_WITHOUT_TEST_OR_RUNTIME_EVIDENCE", doc)
+        assert_code(self, "VERIFICATION_LEVEL_EVIDENCE_MISMATCH", doc)
+        doc = investigate_doc()
+        doc["findings"][0]["verification_level"] = "SOURCE_VERIFIED"
+        assert_code(self, "CONFIRMED_WITHOUT_TEST_VERIFICATION", doc)
 
     def test_confirmed_needs_linked_verifier_record(self):
-        doc = investigate_doc()
-        for record in doc["investigation"]:
-            if record["id"] == "VER-01":
-                record["challenged_finding_ids"] = ["F-03"]
-        assert_code(self, "CONFIRMED_WITHOUT_VERIFIER_RECORD", doc)
-        doc = investigate_doc()
-        for record in doc["investigation"]:
-            if record["id"] == "VER-01":
-                record["outcome"] = "NOT_SUPPORTED"
-        assert_code(self, "CONFIRMED_WITHOUT_VERIFIER_RECORD", doc)
+        doc = investigate_doc("clean-app", clean=True)
+        doc["status"] = "COMPLETE"
+        doc["findings"] = [copy.deepcopy(vulnerable_findings()[0])]
+        doc["findings"][0]["source_revision"] = "synthetic-clean-1"
+        doc["investigation"].append({
+            "id": "VER-01", "actor_role": "VERIFIER", "origin": "VERIFIER",
+            "summary": "Verifier did not link the confirmed finding.",
+            "evidence_refs": ["EV-TEST"], "outcome": "SUPPORTED",
+            "challenged_finding_ids": []})
+        assert_blocking(self, "CONFIRMED_WITHOUT_VERIFIER_RECORD", doc)
 
     def test_scanner_challenge_needs_investigator_or_verifier(self):
         doc = investigate_doc()
+        doc["status"] = "COMPLETE"
         for record in doc["investigation"]:
             record["challenged_finding_ids"] = [
                 item for item in record["challenged_finding_ids"]
@@ -306,58 +502,305 @@ class CompletionCriteriaTests(unittest.TestCase):
             "summary": "Scanner bucket lists the pickle candidate.",
             "evidence_refs": ["EV-SCAN"], "outcome": "SUPPORTED",
             "challenged_finding_ids": ["F-03"]})
-        assert_code(self, "SCANNER_FINDING_NOT_CHALLENGED", doc)
+        assert_blocking(self, "SCANNER_FINDING_NOT_CHALLENGED", doc)
 
     def test_open_candidate_blocks_agentic_complete(self):
-        doc = investigate_doc()
-        doc["findings"][2]["disposition"] = "CANDIDATE"
-        assert_code(self, "AGENTIC_COMPLETE_WITH_OPEN_CANDIDATE", doc)
+        doc = investigate_doc("clean-app", clean=True)
+        doc["findings"] = [copy.deepcopy(vulnerable_findings()[2])]
+        doc["findings"][0]["source_revision"] = "synthetic-clean-1"
+        doc["collection"]["candidate_ids"] = ["SCAN-PICKLE-01"]
+        doc["collection"]["candidate_dispositions"] = [{
+            "candidate_id": "SCAN-PICKLE-01", "finding_id": "F-03",
+            "reason": "Candidate stays open pending key-trust evidence."}]
+        assert_blocking(self, "AGENTIC_COMPLETE_WITH_OPEN_CANDIDATE", doc)
 
     def test_exhausted_budget_blocks_complete(self):
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         doc["budgets"]["exhausted"] = True
         doc["budgets"]["exhausted_reason"] = "Synthetic budget spent."
-        assert_code(self, "COMPLETE_WITH_EXHAUSTED_BUDGET", doc)
+        assert_blocking(self, "COMPLETE_WITH_EXHAUSTED_BUDGET", doc)
 
     def test_open_coverage_stays_visible_in_partial(self):
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         doc["coverage"].append({
             "id": "COV-TRANSPORT", "control_id": "D08", "surface": "synthetic fixture",
             "area": "transport", "status": "UNKNOWN",
             "evidence_refs": [], "reason": "No transport surface in fixture."})
-        assert_code(self, "COMPLETE_WITH_OPEN_COVERAGE", doc)
+        assert_blocking(self, "COMPLETE_WITH_OPEN_COVERAGE", doc)
         doc["status"] = "PARTIAL"
         result = assessment.validate(doc)
         self.assertFalse(result["agentic_completion_criteria_met"])
         self.assertEqual(1, result["counts"]["unknown_coverage"])
 
     def test_incomplete_application_model_blocks_complete(self):
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         doc["application_model"]["status"] = "PARTIAL"
-        assert_code(self, "AGENTIC_APPLICATION_MODEL_INCOMPLETE", doc)
+        assert_blocking(self, "AGENTIC_APPLICATION_MODEL_INCOMPLETE", doc)
 
     def test_verification_phase_needs_test_evidence(self):
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         doc["phases"]["verification"]["evidence_refs"] = ["EV-SRC"]
-        assert_code(self, "VERIFICATION_WITHOUT_TEST_EVIDENCE", doc)
-        doc = investigate_doc()
+        assert_blocking(self, "VERIFICATION_WITHOUT_TEST_EVIDENCE", doc)
+        doc = investigate_doc("clean-app", clean=True)
         doc["phases"]["investigation"]["evidence_refs"] = ["EV-SCAN"]
-        assert_code(self, "INVESTIGATION_WITH_SCANNER_ONLY_EVIDENCE", doc)
+        assert_blocking(self, "INVESTIGATION_WITH_SCANNER_ONLY_EVIDENCE", doc)
 
     def test_narrow_coverage_blocks_complete(self):
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         doc["coverage"] = doc["coverage"][:1]
-        assert_code(self, "AGENTIC_COVERAGE_TOO_NARROW", doc)
+        doc["collection"]["required_control_ids"] = ["D04"]
+        assert_blocking(self, "AGENTIC_COVERAGE_TOO_NARROW", doc)
+
+
+class GateCorrectionAdversarialTests(unittest.TestCase):
+    def test_omitted_scanner_candidate_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        doc["collection"]["candidate_ids"] = ["SCAN-PICKLE-01"]
+        assert_code(self, "SCANNER_CANDIDATE_OMITTED", doc)
+
+    def test_omitted_required_coverage_control_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        doc["collection"]["required_control_ids"].append("D99")
+        assert_code(self, "REQUIRED_COVERAGE_OMITTED", doc)
+
+    def test_unresolved_candidate_blocks_complete(self):
+        doc = investigate_doc("clean-app", clean=True)
+        doc["collection"]["candidate_ids"] = ["SCAN-PICKLE-01"]
+        doc["collection"]["candidate_dispositions"] = [{
+            "candidate_id": "SCAN-PICKLE-01", "finding_id": "",
+            "reason": "Preserved unresolved: no disposition evidence yet."}]
+        result = assert_blocking(self, "UNRESOLVED_SCANNER_CANDIDATE", doc)
+        self.assertEqual(1, result["counts"]["unresolved_candidates"])
+
+    def test_truncated_collection_blocks_complete(self):
+        doc = investigate_doc("clean-app", clean=True)
+        doc["collection"]["truncated"] = True
+        doc["collection"]["truncation_reason"] = "Synthetic scan truncated."
+        assert_blocking(self, "SCANNER_COLLECTION_TRUNCATED", doc)
+
+    def test_relabelled_note_as_test_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fill_root(root, "clean-app")
+            note = root / "test_receipt.json"
+            note.write_text("A hand-written note, not a test run.\n", encoding="utf-8")
+            for entry in doc["evidence"]:
+                if entry["id"] == "EV-TEST":
+                    entry["sha256"] = sha_of(note)
+            assert_code(self, "EVIDENCE_KIND_MISMATCH", doc, root)
+
+    def test_test_receipt_revision_mismatch_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fill_root(root, "clean-app")
+            receipt_path = root / "test_receipt.json"
+            data = json.loads(receipt_path.read_text(encoding="utf-8"))
+            data["source_revision"] = "synthetic-other-9"
+            receipt_path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n",
+                                    encoding="utf-8", newline="\n")
+            for entry in doc["evidence"]:
+                if entry["id"] == "EV-TEST":
+                    entry["sha256"] = sha_of(receipt_path)
+            assert_code(self, "REVISION_MISMATCH", doc, root)
+
+    def test_scanner_manifest_revision_mismatch_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fill_root(root, "clean-app")
+            scan_path = root / "scan.json"
+            data = json.loads(scan_path.read_text(encoding="utf-8"))
+            data["source_revision"] = "synthetic-other-9"
+            scan_path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n",
+                                 encoding="utf-8", newline="\n")
+            digest = sha_of(scan_path)
+            for entry in doc["evidence"]:
+                if entry["id"] == "EV-SCAN":
+                    entry["sha256"] = digest
+            doc["collection"]["scanner_sha256"] = digest
+            assert_code(self, "SCANNER_REVISION_MISMATCH", doc, root)
+
+    def test_scanner_manifest_candidate_mismatch_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fill_root(root, "clean-app")
+            scan_path = root / "scan.json"
+            data = json.loads(scan_path.read_text(encoding="utf-8"))
+            data["candidate_ids"] = ["SCAN-EXTRA-01"]
+            scan_path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n",
+                                 encoding="utf-8", newline="\n")
+            digest = sha_of(scan_path)
+            for entry in doc["evidence"]:
+                if entry["id"] == "EV-SCAN":
+                    entry["sha256"] = digest
+            doc["collection"]["scanner_sha256"] = digest
+            assert_code(self, "SCANNER_CANDIDATE_MISMATCH", doc, root)
+
+    def test_complete_with_unknown_provenance_not_qualified(self):
+        doc = investigate_doc("clean-app", clean=True)
+        doc["runner"] = {"model": "UNKNOWN", "tool_version": "assessment-test",
+                         "attestation": "UNVERIFIED", "provenance": "UNKNOWN"}
+        result = assert_blocking(self, "AGENTIC_PROVENANCE_MISSING", doc)
+        self.assertEqual("UNKNOWN_PROVENANCE",
+                         result["investigation_receipt"]["status"])
+
+    def test_self_declared_agent_without_receipt_not_qualified(self):
+        doc = investigate_doc("clean-app", clean=True)
+        doc["runner"] = {"model": "synthetic-model-1",
+                         "tool_version": "assessment-test",
+                         "attestation": "UNVERIFIED",
+                         "provenance": "AGENT_INVESTIGATION"}
+        result = assert_blocking(self, "AGENTIC_PROVENANCE_UNVERIFIED", doc,
+                                 FIXTURES / "clean-app")
+        self.assertEqual("SELF_DECLARED", result["investigation_receipt"]["status"])
+
+    def test_agent_provenance_with_unknown_model_held(self):
+        doc = investigate_doc()
+        doc["runner"]["provenance"] = "AGENT_INVESTIGATION"
+        assert_code(self, "PROVENANCE_MODEL_UNKNOWN", doc)
+
+    def test_conditional_refutation_cannot_close_candidate(self):
+        doc = investigate_doc()
+        doc["findings"][2]["disposition"] = "REFUTED"
+        assert_code(self, "CONDITIONAL_REFUTATION_CANNOT_CLOSE", doc)
+
+    def test_finding_revision_mismatch_held(self):
+        doc = investigate_doc()
+        doc["findings"][0]["source_revision"] = "synthetic-other-9"
+        assert_code(self, "REVISION_MISMATCH", doc)
+
+    def test_receipt_mismatch_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            receipt_data = receipt_dict(doc)
+            receipt_data["assessment_id"] = "WDG-OTHER"
+            receipt = folder_path / "receipt.json"
+            receipt.write_text(json.dumps(receipt_data), encoding="utf-8")
+            assert_code(self, "RECEIPT_MISMATCH", doc,
+                        FIXTURES / "clean-app", receipt)
+
+    def test_receipt_binds_required_coverage_profile(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            receipt = write_receipt(doc, folder_path / "receipt.json")
+            changed = copy.deepcopy(doc)
+            changed["collection"]["required_control_ids"].remove("E01")
+            assert_code(self, "RECEIPT_MISMATCH", changed,
+                        FIXTURES / "clean-app", receipt)
+
+    def test_invalid_line_refs_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        doc["evidence"][0]["ref"] = "app.py:0"
+        assert_code(self, "INVALID_EVIDENCE_REF", doc)
+        doc = investigate_doc("clean-app", clean=True)
+        doc["evidence"][0]["ref"] = "app.py:9999999"
+        assert_code(self, "INVALID_EVIDENCE_REF", doc)
+        doc = investigate_doc("clean-app", clean=True)
+        doc["evidence"].append({
+            "id": "EV-LINE", "kind": "SOURCE", "ref": "app.py:9999",
+            "sha256": sha_of(FIXTURES / "clean-app" / "app.py"),
+            "privacy": "PUBLIC_SYNTHETIC"})
+        assert_code(self, "INVALID_LINE_REF", doc, FIXTURES / "clean-app")
+
+    def test_nonportable_evidence_ref_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        doc["evidence"][0]["ref"] = "..\\app.py"
+        assert_code(self, "INVALID_EVIDENCE_REF", doc)
+        doc = investigate_doc("clean-app", clean=True)
+        doc["evidence"][0]["ref"] = "../app.py"
+        assert_code(self, "INVALID_EVIDENCE_REF", doc)
+
+    def test_evidence_total_bytes_bound_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        old = assessment.MAX_EVIDENCE_TOTAL_BYTES
+        assessment.MAX_EVIDENCE_TOTAL_BYTES = 10
+        try:
+            assert_code(self, "EVIDENCE_TOTAL_OVERSIZED", doc,
+                        FIXTURES / "clean-app")
+        finally:
+            assessment.MAX_EVIDENCE_TOTAL_BYTES = old
+
+    def test_symlinked_evidence_file_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fill_root(root, "clean-app")
+            target = root / "app.py"
+            stored = FIXTURES / "clean-app" / "app.py"
+            target.unlink()
+            try:
+                target.symlink_to(stored)
+            except (OSError, NotImplementedError):
+                try:
+                    os.link(stored, target)
+                except (OSError, NotImplementedError):
+                    self.skipTest("symlink and hardlink creation unavailable")
+            assert_code(self, "EVIDENCE_FILE_UNSAFE", doc, root)
+
+    def test_symlinked_ancestor_dir_held(self):
+        doc = investigate_doc("clean-app", clean=True)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fill_root(root, "clean-app")
+            try:
+                (root / "linked").symlink_to(FIXTURES / "clean-app",
+                                             target_is_directory=True)
+            except (OSError, NotImplementedError):
+                created = subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(root / "linked"),
+                     str(FIXTURES / "clean-app")],
+                    capture_output=True)
+                if created.returncode != 0:
+                    self.skipTest("symlink and junction creation unavailable")
+            doc["evidence"].append({
+                "id": "EV-LINK", "kind": "SOURCE", "ref": "linked/app.py",
+                "sha256": sha_of(FIXTURES / "clean-app" / "app.py"),
+                "privacy": "PUBLIC_SYNTHETIC"})
+            assert_code(self, "EVIDENCE_FILE_UNSAFE", doc, root)
+
+    def test_complete_overclaim_cli_holds(self):
+        doc = investigate_doc("clean-app", clean=True)
+        doc["runner"] = {"model": "UNKNOWN", "tool_version": "assessment-test",
+                         "attestation": "UNVERIFIED", "provenance": "UNKNOWN"}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "overclaim.json"
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                code = assessment.main([
+                    "--assessment", str(path),
+                    "--evidence-root", str(FIXTURES / "clean-app")])
+            self.assertEqual(2, code)
+            payload = json.loads(stderr.getvalue())
+            self.assertEqual("AGENTIC_PROVENANCE_MISSING", payload["reason"])
+            self.assertEqual("VALID", payload["structural_validity"])
+
+    def test_legacy_v1_limited_to_structural_validity(self):
+        doc = investigate_doc("clean-app", clean=True)
+        doc["schema_version"] = 1
+        del doc["collection"]
+        del doc["runner"]["provenance"]
+        result = assessment.validate(doc, FIXTURES / "clean-app")
+        self.assertEqual("VALID", result["structural_validity"])
+        self.assertEqual(1, result["schema_version"])
+        self.assertIn("LEGACY_SCHEMA_V1_LIMITED_TO_STRUCTURAL_VALIDITY",
+                      result["completion"]["blocking_reasons"])
+        self.assertFalse(result["agentic_completion_criteria_met"])
 
 
 class RejectionTests(unittest.TestCase):
     def test_unresolved_evidence_ref_rejected(self):
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         doc["coverage"][0]["evidence_refs"] = ["EV-MISSING"]
         assert_code(self, "UNRESOLVED_EVIDENCE_REF", doc)
 
     def test_tested_coverage_needs_evidence(self):
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         doc["coverage"][0]["evidence_refs"] = []
         assert_code(self, "TESTED_WITHOUT_EVIDENCE", doc)
 
@@ -384,19 +827,15 @@ class RejectionTests(unittest.TestCase):
     def test_duplicate_json_key_holds_without_leaking(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "dupe.json"
-            path.write_text('{"schema_version":1,"schema_version":1}',
+            path.write_text('{"schema_version":2,"schema_version":2}',
                             encoding="utf-8")
             stderr = io.StringIO()
             with contextlib.redirect_stderr(stderr):
                 code = assessment.main(["--assessment", str(path)])
             self.assertEqual(2, code)
-            self.assertEqual(
-                {"status": "HOLD", "reason": "DUPLICATE_JSON_KEY"},
-                json.loads(stderr.getvalue()))
-
-    def fill_root(self, root: Path, app="vulnerable-app"):
-        for name in ("app.py", "config.example.py", "scan.json", "test-notes.txt"):
-            shutil.copyfile(FIXTURES / app / name, root / name)
+            payload = json.loads(stderr.getvalue())
+            self.assertEqual("HOLD", payload["status"])
+            self.assertEqual("DUPLICATE_JSON_KEY", payload["reason"])
 
     def test_nonfinite_json_constant_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -406,15 +845,14 @@ class RejectionTests(unittest.TestCase):
             with contextlib.redirect_stderr(stderr):
                 code = assessment.main(["--assessment", str(path)])
             self.assertEqual(2, code)
-            self.assertEqual(
-                {"status": "HOLD", "reason": "INVALID_JSON_CONSTANT"},
-                json.loads(stderr.getvalue()))
+            payload = json.loads(stderr.getvalue())
+            self.assertEqual("INVALID_JSON_CONSTANT", payload["reason"])
 
     def test_unhashable_values_rejected_with_stable_code(self):
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         doc["mode"] = {}
         assert_code(self, "INVALID_ENUM", doc)
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         doc["coverage"][0]["evidence_refs"] = [{}]
         assert_code(self, "INVALID_EVIDENCE_REFS", doc)
 
@@ -424,58 +862,61 @@ class RejectionTests(unittest.TestCase):
         assert_code(self, "INVALID_STRING", doc)
 
     def test_evidence_root_hash_mismatch_rejected(self):
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            self.fill_root(root)
-            result = assessment.validate(copy.deepcopy(doc), root)
-            self.assertTrue(result["agentic_completion_criteria_met"])
+            fill_root(root, "clean-app")
+            assessment.validate(copy.deepcopy(doc), root)
             (root / "app.py").write_text("# tampered\n", encoding="utf-8")
             assert_code(self, "EVIDENCE_DIGEST_MISMATCH", doc, root)
 
     def test_public_complete_needs_verified_evidence_root(self):
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         doc["publication"] = "PUBLIC_SYNTHETIC"
-        assert_code(self, "COMPLETE_WITHOUT_EVIDENCE_ROOT", doc)
+        assert_blocking(self, "COMPLETE_WITHOUT_EVIDENCE_ROOT", doc)
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            self.fill_root(root)
-            result = assessment.validate(copy.deepcopy(doc), root)
+            folder_path = Path(folder)
+            root = folder_path / "evidence"
+            fill_root(root, "clean-app")
+            receipt = write_receipt(doc, folder_path / "receipt.json")
+            result = assessment.validate(copy.deepcopy(doc), root, receipt)
             self.assertTrue(result["agentic_completion_criteria_met"])
 
     def test_evidence_root_secret_bytes_rejected(self):
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         doc["evidence"].append({
             "id": "EV-LEAK", "kind": "SOURCE", "ref": "leak.txt",
             "sha256": None, "privacy": "PUBLIC_SYNTHETIC"})
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            self.fill_root(root)
+            fill_root(root, "clean-app")
             (root / "leak.txt").write_text(
                 'password = "SyntheticDemo123!"\n', encoding="utf-8")
             assert_code(self, "SECRET_PATTERN", doc, root)
 
     def test_extensionless_line_ref_resolves_in_root(self):
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            self.fill_root(root)
+            folder_path = Path(folder)
+            root = folder_path / "evidence"
+            fill_root(root, "clean-app")
             makefile = root / "Makefile"
             makefile.write_text("all:\n\techo synthetic\n", encoding="utf-8")
             doc["evidence"].append({
                 "id": "EV-MK", "kind": "SOURCE", "ref": "Makefile:2",
                 "sha256": sha_of(makefile), "privacy": "PUBLIC_SYNTHETIC"})
-            result = assessment.validate(copy.deepcopy(doc), root)
+            receipt = write_receipt(doc, folder_path / "receipt.json")
+            result = assessment.validate(copy.deepcopy(doc), root, receipt)
             self.assertTrue(result["agentic_completion_criteria_met"])
 
     def test_evidence_root_binary_secret_bytes_rejected(self):
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         doc["evidence"].append({
             "id": "EV-BIN", "kind": "SOURCE", "ref": "leak.bin",
             "sha256": None, "privacy": "PUBLIC_SYNTHETIC"})
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            self.fill_root(root)
+            fill_root(root, "clean-app")
             (root / "leak.bin").write_bytes(
                 b'\xff\xfe password = "SyntheticDemo123!"\n')
             assert_code(self, "SECRET_PATTERN", doc, root)
@@ -483,14 +924,24 @@ class RejectionTests(unittest.TestCase):
 
 class DeepAndRetestTests(unittest.TestCase):
     def test_deep_audit_needs_required_areas(self):
-        doc = investigate_doc()
+        doc = investigate_doc("clean-app", clean=True)
         doc["mode"] = "DEEP_AUDIT"
-        assert_code(self, "DEEP_AUDIT_REQUIRED_COVERAGE_MISSING", doc)
+        assert_blocking(self, "DEEP_AUDIT_REQUIRED_COVERAGE_MISSING", doc)
         doc["coverage"].append({
             "id": "COV-AUTHN", "control_id": "D01", "surface": "actor resolution",
             "area": "authentication", "status": "TESTED",
             "evidence_refs": ["EV-SRC"], "reason": ""})
-        result = assessment.validate(doc, FIXTURES / "vulnerable-app")
+        doc["investigation"].append({
+            "id": "VER-01", "actor_role": "VERIFIER", "origin": "VERIFIER",
+            "summary": "Verifier rechecked the clean fixture findings.",
+            "evidence_refs": ["EV-TEST"], "outcome": "NOT_SUPPORTED",
+            "challenged_finding_ids": []})
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            root = folder_path / "evidence"
+            fill_root(root, "clean-app")
+            receipt = write_receipt(doc, folder_path / "receipt.json")
+            result = assessment.validate(copy.deepcopy(doc), root, receipt)
         self.assertTrue(result["agentic_completion_criteria_met"])
         self.assertEqual("DEEP_AUDIT", result["completion_kind"])
 
@@ -514,14 +965,20 @@ class DeepAndRetestTests(unittest.TestCase):
         return doc
 
     def test_verified_retest_complete(self):
-        result = assessment.validate(self.retest_doc(), FIXTURES / "clean-app")
+        doc = self.retest_doc()
+        with tempfile.TemporaryDirectory() as folder:
+            folder_path = Path(folder)
+            root = folder_path / "evidence"
+            fill_root(root, "clean-app")
+            receipt = write_receipt(doc, folder_path / "receipt.json")
+            result = assessment.validate(copy.deepcopy(doc), root, receipt)
         self.assertTrue(result["agentic_completion_criteria_met"])
         self.assertEqual("VERIFIED_RETEST", result["completion_kind"])
 
     def test_retest_inconclusive_blocks_complete(self):
         doc = self.retest_doc()
         doc["retest"]["results"][0]["outcome"] = "INCONCLUSIVE"
-        assert_code(self, "RETEST_INCONCLUSIVE", doc)
+        assert_blocking(self, "RETEST_INCONCLUSIVE", doc)
 
     def test_held_retest_needs_no_retest_block(self):
         doc = self.retest_doc()
@@ -538,7 +995,7 @@ class DeepAndRetestTests(unittest.TestCase):
         assert_code(self, "RETEST_FINDING_NOT_IN_PRIOR", doc)
         doc = self.retest_doc()
         doc["retest"]["results"] = []
-        assert_code(self, "RETEST_RESULT_MISSING", doc)
+        assert_blocking(self, "RETEST_RESULT_MISSING", doc)
 
     def test_retest_fixed_needs_runtime_evidence(self):
         doc = self.retest_doc()
@@ -546,14 +1003,53 @@ class DeepAndRetestTests(unittest.TestCase):
         assert_code(self, "RETEST_FIXED_WITHOUT_RUNTIME_EVIDENCE", doc)
 
 
+class ReceiptGenerationTests(unittest.TestCase):
+    def run_checks(self, app: str, revision: str, folder: Path) -> dict:
+        output = folder / "generated_receipt.json"
+        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+        subprocess.run(
+            [sys.executable,
+             str(FIXTURES / app / "synthetic_checks.py"),
+             str(output), revision],
+            check=True, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", env=env)
+        return json.loads(output.read_text(encoding="utf-8"))
+
+    def test_vulnerable_receipt_is_actual_execution(self):
+        with tempfile.TemporaryDirectory() as folder:
+            generated = self.run_checks(
+                "vulnerable-app", "synthetic-vulnerable-1", Path(folder))
+        committed = json.loads(
+            (FIXTURES / "vulnerable-app" / "test_receipt.json").read_text(
+                encoding="utf-8"))
+        self.assertEqual(committed, generated)
+        self.assertEqual("PASS", generated["outcome"])
+        names = {item["name"] for item in generated["assertions"]}
+        self.assertIn("cross_tenant_read_allowed", names)
+        self.assertIn("unsigned_pickle_rejected", names)
+
+    def test_clean_receipt_is_actual_execution(self):
+        with tempfile.TemporaryDirectory() as folder:
+            generated = self.run_checks(
+                "clean-app", "synthetic-clean-1", Path(folder))
+        committed = json.loads(
+            (FIXTURES / "clean-app" / "test_receipt.json").read_text(
+                encoding="utf-8"))
+        self.assertEqual(committed, generated)
+        self.assertEqual("PASS", generated["outcome"])
+        names = {item["name"] for item in generated["assertions"]}
+        self.assertIn("cross_tenant_read_rejected", names)
+        self.assertIn("no_cached_report_loader", names)
+
+
 @unittest.skipUnless(shutil.which("git"), "git is required for scanner fixtures")
 class ScannerBaselineTests(unittest.TestCase):
     def run_scanner(self, app: str, folder: Path) -> dict:
-        import os
         repo = folder / "repo"
         repo.mkdir()
         for source in (FIXTURES / app).iterdir():
-            shutil.copyfile(source, repo / source.name)
+            if source.is_file():
+                shutil.copyfile(source, repo / source.name)
         global_config = folder / "git-global-config"
         global_config.write_text("", encoding="utf-8")
         env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1",
@@ -602,11 +1098,15 @@ class ScannerBaselineTests(unittest.TestCase):
 
 
 class SchemaParityTests(unittest.TestCase):
-    def test_schema_enums_match_validator(self):
-        schema = json.loads(
-            (ROOT / "schemas" / "assessment-v1.json").read_text(encoding="utf-8"))
+    def read_schema(self, name):
+        return json.loads((ROOT / "schemas" / name).read_text(encoding="utf-8"))
+
+    def test_schema_v2_enums_match_validator(self):
+        schema = self.read_schema("assessment-v2.json")
         props = schema["properties"]
         defs = schema["$defs"]
+        self.assertEqual(2, props["schema_version"]["const"])
+        self.assertIn("collection", schema["required"])
         self.assertEqual(assessment.MODES, set(props["mode"]["enum"]))
         self.assertEqual(assessment.STATUSES, set(props["status"]["enum"]))
         self.assertEqual(
@@ -616,11 +1116,30 @@ class SchemaParityTests(unittest.TestCase):
             assessment.ORIGINS,
             set(defs["finding"]["properties"]["discovery_origin"]["enum"]))
         self.assertEqual(
+            assessment.SEVERITIES,
+            set(defs["finding"]["properties"]["severity"]["enum"]))
+        self.assertEqual(
+            assessment.VERIFICATION_LEVELS,
+            set(defs["finding"]["properties"]["verification_level"]["enum"]))
+        self.assertEqual(
+            assessment.PROVENANCES,
+            set(props["runner"]["properties"]["provenance"]["enum"]))
+        self.assertEqual(
+            assessment.SCANNER_STATUSES,
+            set(defs["collection"]["properties"]["scanner_status"]["enum"]))
+        self.assertEqual(
             assessment.AREAS,
             set(defs["coverage_entry"]["properties"]["area"]["enum"]))
         self.assertEqual(
             assessment.COVERAGE_STATUSES,
             set(defs["coverage_entry"]["properties"]["status"]["enum"]))
+        for field in ("severity", "verification_level", "expected_behavior",
+                      "observed_behavior", "impact", "remediation",
+                      "regression_criteria", "scanner_candidate_id"):
+            self.assertIn(field, defs["finding"]["required"])
+        self.assertEqual(
+            assessment.COLLECTION_KEYS,
+            set(defs["collection"]["required"]))
         import agent_plan
         self.assertLessEqual(set(agent_plan.AREAS), assessment.AREAS)
         self.assertEqual(assessment.MAX_ITEMS, props["coverage"]["maxItems"])
@@ -641,6 +1160,11 @@ class SchemaParityTests(unittest.TestCase):
         self.assertEqual(
             "^[A-Z][A-Z0-9-]{1,31}$",
             defs["coverage_entry"]["properties"]["control_id"]["pattern"])
+
+    def test_schema_v1_still_present_for_legacy_records(self):
+        schema = self.read_schema("assessment-v1.json")
+        self.assertEqual(1, schema["properties"]["schema_version"]["const"])
+        self.assertNotIn("collection", schema["required"])
 
     def test_live_agent_qualification_marked_unknown_in_docs(self):
         text = (ROOT / "docs" / "agentic-investigation.md").read_text(

@@ -7,9 +7,14 @@
 - Investigation modes: BASELINE, INVESTIGATE, DEEP_AUDIT, VERIFIED_RETEST.
 - Assessment schema v1 and validator in `tools/assessment.py`.
 - Synthetic investigator fixtures for auth, workflow, and privacy checks.
+- Assessment schema v2 with severity, verification levels, and regression criteria.
+- Scanner candidate binding and required coverage profiles in each record.
+- Separate operator receipt for attested qualification of complete records.
+- Executed synthetic test receipts replace hand-written test notes.
 
 ### Fixed
 
+- Evidence reading now uses the scan boundary with ancestor link checks.
 - EPSS errors now name the URL error reason type.
 - Auto-merge pushes now trigger follow-up workflows.
 

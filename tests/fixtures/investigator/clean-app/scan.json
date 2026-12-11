@@ -1,6 +1,7 @@
 {
-  "synthetic_excerpt": true,
-  "control": "D09-PY-PICKLE",
-  "status": "NOT_PRESENT",
-  "note": "Synthetic excerpt for WDG-INV-01. Not a real scan of a deployed system."
+  "candidate_ids": [],
+  "candidates": [],
+  "source_revision": "synthetic-clean-1",
+  "status": "COMPLETE",
+  "synthetic_excerpt": true
 }

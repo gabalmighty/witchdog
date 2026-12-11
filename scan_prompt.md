@@ -47,7 +47,7 @@ STEPS
 12. Investigate additional in-scope risks beyond scanner output.
 13. Keep secret contents and private host data out of prompts.
 14. Keep untested items as UNKNOWN in the assessment record.
-15. Write the assessment record in the v1 schema.
+15. Write the assessment record in the v2 schema.
 16. Validate the record with tools/assessment.py.
 17. Emit one heartbeat receipt if fleet enrollment exists.
 18. Propose safe next actions.

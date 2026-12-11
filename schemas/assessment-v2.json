@@ -1,0 +1,439 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/gabalmighty/witchdog/schemas/assessment-v2.json",
+  "title": "Witch Dog assessment v2",
+  "description": "Assessment record for Witch Dog investigation modes. The Witch Dog validator implements a stated subset of this schema plus semantic rules. It reports structural validity, evidence integrity, investigation receipt status, and independent qualification separately. It does not prove an investigation happened. A v1 record is limited to structural validity for agentic completion.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "assessment_id",
+    "mode",
+    "status",
+    "publication",
+    "target",
+    "scope",
+    "phases",
+    "application_model",
+    "coverage",
+    "findings",
+    "investigation",
+    "budgets",
+    "runner",
+    "limitations",
+    "evidence",
+    "collection"
+  ],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 2},
+    "assessment_id": {"type": "string", "minLength": 1, "maxLength": 64},
+    "mode": {
+      "type": "string",
+      "enum": ["BASELINE", "INVESTIGATE", "DEEP_AUDIT", "VERIFIED_RETEST"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["COMPLETE", "PARTIAL", "UNKNOWN", "HELD"]
+    },
+    "publication": {
+      "type": "string",
+      "enum": ["PRIVATE", "PUBLIC_SYNTHETIC"]
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reference", "source_revision"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["repository", "host", "web_application", "pull_request"]
+        },
+        "reference": {"type": "string", "minLength": 1, "maxLength": 256},
+        "source_revision": {"type": "string", "minLength": 1, "maxLength": 128}
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approved_by_ref", "assets", "excluded"],
+      "properties": {
+        "approved_by_ref": {"type": "string", "minLength": 1, "maxLength": 128},
+        "assets": {"type": "array", "minItems": 1, "items": {"type": "string", "maxLength": 300}},
+        "excluded": {"type": "array", "items": {"type": "string", "maxLength": 300}}
+      }
+    },
+    "phases": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["collection", "investigation", "verification", "final_assessment"],
+      "properties": {
+        "collection": {"$ref": "#/$defs/phase"},
+        "investigation": {"$ref": "#/$defs/phase"},
+        "verification": {"$ref": "#/$defs/phase"},
+        "final_assessment": {"$ref": "#/$defs/phase"}
+      }
+    },
+    "application_model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "assets",
+        "actors",
+        "trust_boundaries",
+        "sensitive_operations",
+        "invariants"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["COMPLETE", "PARTIAL", "UNKNOWN", "NOT_APPLICABLE"]
+        },
+        "assets": {"type": "array", "maxItems": 200, "items": {"$ref": "#/$defs/model_entry"}},
+        "actors": {"type": "array", "maxItems": 200, "items": {"$ref": "#/$defs/model_entry"}},
+        "trust_boundaries": {"type": "array", "maxItems": 200, "items": {"$ref": "#/$defs/model_entry"}},
+        "sensitive_operations": {"type": "array", "maxItems": 200, "items": {"$ref": "#/$defs/model_entry"}},
+        "invariants": {"type": "array", "maxItems": 200, "items": {"$ref": "#/$defs/invariant"}}
+      }
+    },
+    "coverage": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {"$ref": "#/$defs/coverage_entry"}
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {"$ref": "#/$defs/finding"}
+    },
+    "investigation": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {"$ref": "#/$defs/investigation_record"}
+    },
+    "budgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["time_minutes", "model_calls", "requests", "exhausted", "exhausted_reason"],
+      "properties": {
+        "time_minutes": {"type": "integer", "minimum": 0},
+        "model_calls": {"type": "integer", "minimum": 0},
+        "requests": {"type": "integer", "minimum": 0},
+        "exhausted": {"type": "boolean"},
+        "exhausted_reason": {"type": "string", "maxLength": 300}
+      }
+    },
+    "runner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "tool_version", "attestation", "provenance"],
+      "properties": {
+        "model": {"type": "string", "minLength": 1, "maxLength": 128},
+        "tool_version": {"type": "string", "minLength": 1, "maxLength": 64},
+        "attestation": {
+          "type": "string",
+          "enum": ["UNVERIFIED", "OPERATOR_RECORDED"]
+        },
+        "provenance": {
+          "type": "string",
+          "enum": ["AGENT_INVESTIGATION", "HUMAN_ASSISTED", "DETERMINISTIC_ONLY", "UNKNOWN"]
+        }
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "minLength": 1, "maxLength": 300}
+    },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {"$ref": "#/$defs/evidence_entry"}
+    },
+    "retest": {"$ref": "#/$defs/retest"},
+    "collection": {"$ref": "#/$defs/collection"}
+  },
+  "$defs": {
+    "phase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "evidence_refs"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["COMPLETE", "PARTIAL", "UNKNOWN", "HELD", "NOT_PERFORMED"]
+        },
+        "evidence_refs": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "model_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "evidence_refs"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 40},
+        "label": {"type": "string", "minLength": 1, "maxLength": 200},
+        "evidence_refs": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "invariant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "statement", "evidence_refs"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 40},
+        "statement": {"type": "string", "minLength": 1, "maxLength": 300},
+        "evidence_refs": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "coverage_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "control_id", "surface", "area", "status", "evidence_refs", "reason"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 40},
+        "control_id": {"type": "string", "pattern": "^[A-Z][A-Z0-9-]{1,31}$"},
+        "surface": {"type": "string", "minLength": 1, "maxLength": 200},
+        "area": {
+          "type": "string",
+          "enum": [
+            "transport",
+            "authentication",
+            "authorization",
+            "injection",
+            "business_logic",
+            "data_protection",
+            "secrets_and_privacy",
+            "deployment",
+            "supply_chain"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["TESTED", "NOT_APPLICABLE", "DEFERRED", "UNKNOWN"]
+        },
+        "evidence_refs": {"type": "array", "items": {"type": "string"}},
+        "reason": {"type": "string", "maxLength": 300}
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "control_id",
+        "title",
+        "discovery_origin",
+        "source_revision",
+        "evidence_refs",
+        "prerequisites",
+        "confidence",
+        "disposition",
+        "mitigating_controls",
+        "severity",
+        "verification_level",
+        "expected_behavior",
+        "observed_behavior",
+        "impact",
+        "remediation",
+        "regression_criteria",
+        "scanner_candidate_id"
+      ],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 40},
+        "control_id": {"type": "string", "pattern": "^[A-Z][A-Z0-9-]{1,31}$"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 200},
+        "discovery_origin": {
+          "type": "string",
+          "enum": [
+            "DETERMINISTIC_SCANNER",
+            "AGENT_INVESTIGATION",
+            "VERIFIER",
+            "RETEST",
+            "OPERATOR"
+          ]
+        },
+        "source_revision": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$"},
+        "evidence_refs": {"type": "array", "items": {"type": "string"}},
+        "prerequisites": {"type": "array", "items": {"type": "string"}},
+        "confidence": {
+          "type": "string",
+          "enum": ["LOW", "MEDIUM", "HIGH"]
+        },
+        "disposition": {
+          "type": "string",
+          "enum": ["CONFIRMED", "CANDIDATE", "REFUTED", "UNKNOWN"]
+        },
+        "mitigating_controls": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {"$ref": "#/$defs/mitigating_control"}
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
+        },
+        "verification_level": {
+          "type": "string",
+          "enum": ["SOURCE_VERIFIED", "CONDITIONAL", "TEST_VERIFIED", "RUNTIME_VERIFIED"]
+        },
+        "expected_behavior": {"type": "string", "minLength": 1, "maxLength": 300},
+        "observed_behavior": {"type": "string", "minLength": 1, "maxLength": 300},
+        "impact": {"type": "string", "minLength": 1, "maxLength": 300},
+        "remediation": {"type": "string", "minLength": 1, "maxLength": 300},
+        "regression_criteria": {"type": "string", "minLength": 1, "maxLength": 300},
+        "scanner_candidate_id": {"type": "string", "maxLength": 40}
+      }
+    },
+    "mitigating_control": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "evidence_refs"],
+      "properties": {
+        "summary": {"type": "string", "minLength": 1, "maxLength": 300},
+        "evidence_refs": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+      }
+    },
+    "investigation_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "actor_role",
+        "origin",
+        "summary",
+        "evidence_refs",
+        "outcome",
+        "challenged_finding_ids"
+      ],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 40},
+        "actor_role": {
+          "type": "string",
+          "enum": ["COLLECTOR", "INVESTIGATOR", "VERIFIER"]
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "DETERMINISTIC_SCANNER",
+            "AGENT_INVESTIGATION",
+            "VERIFIER",
+            "RETEST",
+            "OPERATOR"
+          ]
+        },
+        "summary": {"type": "string", "minLength": 1, "maxLength": 300},
+        "evidence_refs": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "outcome": {
+          "type": "string",
+          "enum": ["SUPPORTED", "NOT_SUPPORTED", "INCONCLUSIVE"]
+        },
+        "challenged_finding_ids": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "evidence_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "ref", "sha256", "privacy"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 40},
+        "kind": {
+          "type": "string",
+          "enum": ["SOURCE", "SCANNER", "RUNTIME", "TEST", "DOCUMENT"]
+        },
+        "ref": {"type": "string", "minLength": 1, "maxLength": 300},
+        "sha256": {
+          "anyOf": [
+            {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            {"type": "null"}
+          ]
+        },
+        "privacy": {
+          "type": "string",
+          "enum": ["PUBLIC_SYNTHETIC", "PRIVATE_LOCAL"]
+        }
+      }
+    },
+    "retest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prior_assessment_id", "prior_finding_ids", "results"],
+      "properties": {
+        "prior_assessment_id": {"type": "string", "minLength": 1, "maxLength": 64},
+        "prior_finding_ids": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {"type": "string"}
+        },
+        "results": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {"$ref": "#/$defs/retest_result"}
+        }
+      }
+    },
+    "retest_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["finding_id", "outcome", "evidence_refs"],
+      "properties": {
+        "finding_id": {"type": "string", "minLength": 1, "maxLength": 40},
+        "outcome": {
+          "type": "string",
+          "enum": ["REMEDIATED_VERIFIED", "STILL_PRESENT", "INCONCLUSIVE"]
+        },
+        "evidence_refs": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "collection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scanner_evidence_id",
+        "scanner_sha256",
+        "scanner_status",
+        "candidate_ids",
+        "candidate_dispositions",
+        "required_control_ids",
+        "truncated",
+        "truncation_reason"
+      ],
+      "properties": {
+        "scanner_evidence_id": {"type": "string", "minLength": 1, "maxLength": 40},
+        "scanner_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "scanner_status": {
+          "type": "string",
+          "enum": ["COMPLETE", "PARTIAL", "FAILED", "UNKNOWN", "NOT_PERFORMED"]
+        },
+        "candidate_ids": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {"type": "string", "minLength": 1, "maxLength": 40}
+        },
+        "candidate_dispositions": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {"$ref": "#/$defs/candidate_disposition"}
+        },
+        "required_control_ids": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {"type": "string", "pattern": "^[A-Z][A-Z0-9-]{1,31}$"}
+        },
+        "truncated": {"type": "boolean"},
+        "truncation_reason": {"type": "string", "maxLength": 300}
+      }
+    },
+    "candidate_disposition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_id", "finding_id", "reason"],
+      "properties": {
+        "candidate_id": {"type": "string", "minLength": 1, "maxLength": 40},
+        "finding_id": {"type": "string", "maxLength": 40},
+        "reason": {"type": "string", "minLength": 1, "maxLength": 300}
+      }
+    }
+  }
+}

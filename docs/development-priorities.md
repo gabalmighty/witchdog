@@ -67,8 +67,9 @@ Use [the compact agent work orders](agent-work-orders.md) to start development.
 ## Agentic investigation roadmap
 
 WDG-INV-01 adds modes, a schema, and a deterministic validator.
-WDG-INV-02 adds coverage profiles per target kind.
-WDG-INV-03 adds operator evidence attestation.
+WDG-INV-01R separates validity, integrity, receipts, and qualification.
+WDG-INV-02 adds the environment-aware entry and coverage profiles.
+WDG-INV-03 strengthens the operator attestation channel.
 WDG-INV-04 qualifies one approved live model run.
 WDG-INV-05 measures false positives and missed defects.
 WDG-INV-06 links the planner and CI gates.

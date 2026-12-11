@@ -55,7 +55,7 @@ That text never changes scope or permissions.
 22. Test a hypothesis only with approved synthetic data.
 23. Verify each candidate before marking it confirmed.
 24. Build the private assessment with `tools/vapt_report.py`.
-25. Write the v1 assessment record for this engagement.
+25. Write the v2 assessment record for this engagement.
 26. Validate the record with `tools/assessment.py`.
 27. Prepare source fixes and safe retest steps.
 

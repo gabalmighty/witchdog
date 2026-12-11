@@ -1,22 +1,32 @@
 #!/usr/bin/env python3
 """Validate a Witch Dog assessment record. Deterministic, offline, stdlib only.
 
-This tool checks structure, evidence references, and completion claims.
-It does not prove an investigation happened. It grants no authority.
-It never edits the assessment or any raw scan artifact.
+This tool reports four separate axes and never merges them into one claim:
+structural validity, evidence-file integrity, investigation receipt status,
+and operator-attested qualification. It does not prove an investigation
+happened. It grants no authority. It never edits the assessment or any raw
+scan artifact. Schema v2 is the qualifiable revision. A v1 record can be
+structurally valid, but it is limited to structural validity for agentic
+completion.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
-VERSION = "1"
+VERSION = "2"
+SUPPORTED_SCHEMA_VERSIONS = {1, 2}
 MAX_ASSESSMENT_BYTES = 262_144
 MAX_EVIDENCE_BYTES = 1_000_000
+MAX_EVIDENCE_TOTAL_BYTES = 5_000_000
+MAX_EVIDENCE_FILES = 200
+MAX_RECEIPT_BYTES = 65_536
 MAX_ITEMS = 200
 
 MODES = {"BASELINE", "INVESTIGATE", "DEEP_AUDIT", "VERIFIED_RETEST"}
@@ -43,6 +53,14 @@ OUTCOMES = {"SUPPORTED", "NOT_SUPPORTED", "INCONCLUSIVE"}
 EVIDENCE_KINDS = {"SOURCE", "SCANNER", "RUNTIME", "TEST", "DOCUMENT"}
 PRIVACY = {"PUBLIC_SYNTHETIC", "PRIVATE_LOCAL"}
 RETEST_OUTCOMES = {"REMEDIATED_VERIFIED", "STILL_PRESENT", "INCONCLUSIVE"}
+SEVERITIES = {"CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"}
+VERIFICATION_LEVELS = {
+    "SOURCE_VERIFIED", "CONDITIONAL", "TEST_VERIFIED", "RUNTIME_VERIFIED",
+}
+PROVENANCES = {
+    "AGENT_INVESTIGATION", "HUMAN_ASSISTED", "DETERMINISTIC_ONLY", "UNKNOWN",
+}
+SCANNER_STATUSES = {"COMPLETE", "PARTIAL", "FAILED", "UNKNOWN", "NOT_PERFORMED"}
 DEEP_REQUIRED_AREAS = {
     "authentication", "authorization", "data_protection", "secrets_and_privacy",
 }
@@ -53,15 +71,46 @@ COMPLETION_KINDS = {
     "DEEP_AUDIT": "DEEP_AUDIT",
     "VERIFIED_RETEST": "VERIFIED_RETEST",
 }
+LEVEL_KINDS = {
+    "SOURCE_VERIFIED": {"SOURCE"},
+    "TEST_VERIFIED": {"TEST"},
+    "RUNTIME_VERIFIED": {"RUNTIME"},
+    "CONDITIONAL": {"SOURCE", "TEST", "RUNTIME"},
+}
 
-TOP_KEYS = {
+TOP_KEYS_V1 = {
     "schema_version", "assessment_id", "mode", "status", "publication",
     "target", "scope", "phases", "application_model", "coverage",
     "findings", "investigation", "budgets", "runner", "limitations",
     "evidence", "retest",
 }
+TOP_KEYS_V2 = TOP_KEYS_V1 | {"collection"}
+REQUIRED_TOP_V1 = TOP_KEYS_V1 - {"retest"}
 RUNNER_ATTESTATIONS = {"UNVERIFIED", "OPERATOR_RECORDED"}
-REQUIRED_TOP = TOP_KEYS - {"retest"}
+FINDING_KEYS_V1 = {
+    "id", "control_id", "title", "discovery_origin", "source_revision",
+    "evidence_refs", "prerequisites", "confidence", "disposition",
+    "mitigating_controls",
+}
+FINDING_KEYS_V2_EXTRA = {
+    "severity", "verification_level", "expected_behavior", "observed_behavior",
+    "impact", "remediation", "regression_criteria", "scanner_candidate_id",
+}
+FINDING_KEYS_V2 = FINDING_KEYS_V1 | FINDING_KEYS_V2_EXTRA
+COLLECTION_KEYS = {
+    "scanner_evidence_id", "scanner_sha256", "scanner_status", "candidate_ids",
+    "candidate_dispositions", "required_control_ids", "truncated",
+    "truncation_reason",
+}
+RECEIPT_KEYS = {
+    "receipt_version", "assessment_id", "target_reference", "source_revision",
+    "scanner_sha256", "collection_sha256", "evidence_digest", "attestor_ref",
+    "decision",
+}
+SENSITIVE_NAME = re.compile(
+    r"(?:^|/)(?:\.env(?:\.[^/]*)?|\.npmrc|id_rsa|id_ed25519|[^/]*\.(?:pem|p12|pfx|key))(?=/|$)",
+    re.I,
+)
 
 SECRET_PATTERNS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
@@ -74,6 +123,9 @@ SECRET_PATTERNS = [
     re.compile(r"(?i)\b(?:password|passwd|api[_-]?key|secret)\b\s*[:=]\s*'[^']{4,}'"),
 ]
 PLACEHOLDER_WORDS = ("example-placeholder", "not-a-real", "replace-me", "change-me")
+
+_boundary = None
+_boundary_failed = False
 
 
 class AssessmentError(ValueError):
@@ -88,6 +140,32 @@ def fail(code: str):
     raise AssessmentError(code)
 
 
+def load_boundary():
+    """Load the sibling scan boundary by file location, or fail closed."""
+    global _boundary, _boundary_failed
+    if _boundary is not None or _boundary_failed:
+        return _boundary
+    path = Path(__file__).resolve().with_name("scan_boundary.py")
+    try:
+        spec = importlib.util.spec_from_file_location("_witchdog_scan_boundary", path)
+        if spec is None or spec.loader is None:
+            raise ValueError("unavailable")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _boundary = module
+    except Exception:
+        _boundary_failed = True
+        _boundary = None
+    return _boundary
+
+
+def boundary():
+    module = load_boundary()
+    if module is None:
+        fail("BOUNDARY_UNAVAILABLE")
+    return module
+
+
 def unique_keys(pairs):
     obj = dict(pairs)
     if len(obj) != len(pairs):
@@ -95,12 +173,28 @@ def unique_keys(pairs):
     return obj
 
 
+def bad_constant(_value):
+    fail("INVALID_JSON_CONSTANT")
+
+
 def read_bounded(path: Path, limit: int) -> bytes:
-    if path.is_symlink() or not path.is_file():
-        fail("FILE_MISSING_OR_LINKED")
-    with path.open("rb") as stream:
-        data = stream.read(limit + 1)
-    if not 0 < len(data) <= limit:
+    return _read_with_boundary(path, limit, "FILE_MISSING_OR_LINKED",
+                               "FILE_MISSING_OR_LINKED")
+
+
+def _read_with_boundary(path: Path, limit: int, missing: str, unsafe: str) -> bytes:
+    module = boundary()
+    try:
+        target = module.local_path(Path(os.path.abspath(path)))
+        module.directory_chain(target.parent)
+        data = module.regular_file(target, limit)
+    except FileNotFoundError:
+        fail(missing)
+    except (ValueError, OSError, RuntimeError):
+        fail(unsafe)
+    if len(data) == 0:
+        fail("FILE_EMPTY_OR_OVERSIZED")
+    if len(data) > limit:
         fail("FILE_EMPTY_OR_OVERSIZED")
     return data
 
@@ -183,6 +277,7 @@ def all_strings(value):
 
 
 def scan_for_secrets(doc):
+    # A regex scan is a tripwire, not proof that no secret is present.
     for text in all_strings(doc):
         for pattern in SECRET_PATTERNS:
             for match in pattern.finditer(text):
@@ -192,17 +287,50 @@ def scan_for_secrets(doc):
                 fail("SECRET_PATTERN")
 
 
+def split_evidence_ref(ref: str):
+    """Return (file part, line number or None) for a portable ref."""
+    if not isinstance(ref, str) or ref.count(":") > 1:
+        fail("INVALID_EVIDENCE_REF")
+    if ":" not in ref:
+        return ref, None
+    file_part, line_part = ref.split(":")
+    if (not line_part.isdigit() or len(line_part) > 6
+            or (len(line_part) > 1 and line_part.startswith("0"))):
+        fail("INVALID_EVIDENCE_REF")
+    line = int(line_part)
+    if line < 1:
+        fail("INVALID_EVIDENCE_REF")
+    return file_part, line
+
+
 def evidence_ref_file(ref: str) -> str:
-    match = re.fullmatch(r"(.+):([0-9]{1,6})", ref)
-    return match.group(1) if match else ref
+    return split_evidence_ref(ref)[0]
+
+
+def _portable_part(part: str) -> bool:
+    if not part or part in (".", "..") or not part.isprintable():
+        return False
+    if part != part.strip() or part.endswith("."):
+        return False
+    module = load_boundary()
+    if module is not None:
+        return module.portable_component(part)
+    return not any(char in part for char in '<>:"|?*')
 
 
 def check_evidence_ref_text(ref: str, publication: str):
     short_str(ref, 300)
     if ref.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", ref):
         fail("INVALID_EVIDENCE_REF")
-    parts = re.split(r"[/\\]", evidence_ref_file(ref))
-    if "\\" in ref or ".." in parts or "" in parts:
+    file_part, _line = split_evidence_ref(ref)
+    if "\\" in ref:
+        fail("INVALID_EVIDENCE_REF")
+    parts = file_part.split("/")
+    if any(not _portable_part(part) for part in parts):
+        fail("INVALID_EVIDENCE_REF")
+    if any(part.casefold() == ".git" for part in parts):
+        fail("INVALID_EVIDENCE_REF")
+    if SENSITIVE_NAME.search(file_part):
         fail("INVALID_EVIDENCE_REF")
     if publication == "PUBLIC_SYNTHETIC" and ".witchdog" in parts:
         fail("PRIVATE_PATH_IN_PUBLIC")
@@ -234,21 +362,186 @@ def load_evidence(doc) -> dict:
     return index
 
 
-def check_evidence_root(index: dict, root: Path):
-    if root.is_symlink() or not root.is_dir():
+def _parse_json_bytes(data: bytes, code: str):
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        fail(code)
+    try:
+        return json.loads(text, object_pairs_hook=unique_keys,
+                          parse_constant=bad_constant)
+    except AssessmentError:
+        raise
+    except (json.JSONDecodeError, RecursionError):
+        fail(code)
+
+
+def _check_test_receipt(entry, data: bytes, revision: str):
+    doc = _parse_json_bytes(data, "EVIDENCE_KIND_MISMATCH")
+    if not isinstance(doc, dict):
+        fail("EVIDENCE_KIND_MISMATCH")
+    if entry["kind"] == "TEST":
+        check_keys(doc, {"receipt_kind", "source_revision", "outcome", "assertions"},
+                   {"receipt_kind", "source_revision", "outcome", "assertions"})
+        if doc.get("receipt_kind") != "TEST_EXECUTION":
+            fail("EVIDENCE_KIND_MISMATCH")
+        if doc.get("source_revision") != revision:
+            fail("REVISION_MISMATCH")
+        if doc.get("outcome") != "PASS":
+            fail("TEST_RECEIPT_NOT_PASS")
+        assertions = doc["assertions"]
+        if not isinstance(assertions, list) or not assertions or len(assertions) > MAX_ITEMS:
+            fail("TEST_RECEIPT_NOT_PASS")
+        seen = set()
+        for item in assertions:
+            check_keys(item, {"name", "result"}, {"name", "result"})
+            name = short_str(item["name"], 128)
+            if name in seen:
+                fail("TEST_RECEIPT_NOT_PASS")
+            seen.add(name)
+            if item["result"] != "PASS":
+                fail("TEST_RECEIPT_NOT_PASS")
+    else:
+        check_keys(doc, {"receipt_kind", "source_revision", "outcome", "summary"},
+                   {"receipt_kind", "source_revision", "outcome", "summary"})
+        if doc.get("receipt_kind") != "RUNTIME_OBSERVATION":
+            fail("EVIDENCE_KIND_MISMATCH")
+        if doc.get("source_revision") != revision:
+            fail("REVISION_MISMATCH")
+        if doc.get("outcome") not in ("PASS", "OBSERVED"):
+            fail("RUNTIME_RECEIPT_NOT_PASS")
+        short_str(doc["summary"], 300)
+
+
+def _check_scanner_manifest(data: bytes, collection, revision: str):
+    doc = _parse_json_bytes(data, "SCANNER_MANIFEST_INVALID")
+    if not isinstance(doc, dict):
+        fail("SCANNER_MANIFEST_INVALID")
+    candidates = doc.get("candidate_ids")
+    if not isinstance(candidates, list) or len(candidates) > MAX_ITEMS:
+        fail("SCANNER_MANIFEST_INVALID")
+    if any(not isinstance(item, str) for item in candidates):
+        fail("SCANNER_MANIFEST_INVALID")
+    if len(set(candidates)) != len(candidates):
+        fail("SCANNER_MANIFEST_INVALID")
+    if doc.get("source_revision") != revision:
+        fail("SCANNER_REVISION_MISMATCH")
+    if doc.get("status") != collection["scanner_status"]:
+        fail("SCANNER_STATUS_MISMATCH")
+    if set(candidates) != set(collection["candidate_ids"]):
+        fail("SCANNER_CANDIDATE_MISMATCH")
+
+
+def check_evidence_root(index: dict, root: Path, revision: str,
+                        collection) -> dict:
+    module = boundary()
+    try:
+        base = module.local_path(Path(root))
+        module.directory_chain(base)
+        module.require_directory(base)
+    except FileNotFoundError:
         fail("EVIDENCE_ROOT_MISSING")
-    base = root.resolve()
+    except (ValueError, OSError, RuntimeError):
+        fail("EVIDENCE_ROOT_UNSAFE")
+    cache = {}
+    total_bytes = 0
     for entry in index.values():
-        rel = evidence_ref_file(entry["ref"])
-        target = (base / rel).resolve()
-        if base not in target.parents and target != base:
-            fail("EVIDENCE_REF_ESCAPE")
-        data = read_bounded(target, MAX_EVIDENCE_BYTES)
+        rel, line = split_evidence_ref(entry["ref"])
+        if rel not in cache:
+            try:
+                data = module.repo_file(base, rel, MAX_EVIDENCE_BYTES)
+            except FileNotFoundError:
+                fail("EVIDENCE_FILE_MISSING")
+            except (ValueError, OSError, RuntimeError):
+                fail("EVIDENCE_FILE_UNSAFE")
+            if not data:
+                fail("EVIDENCE_FILE_EMPTY")
+            cache[rel] = data
+            total_bytes += len(data)
+            if total_bytes > MAX_EVIDENCE_TOTAL_BYTES:
+                fail("EVIDENCE_TOTAL_OVERSIZED")
+            if len(cache) > MAX_EVIDENCE_FILES:
+                fail("EVIDENCE_TOO_MANY_FILES")
+        data = cache[rel]
         # Replacement decoding keeps ASCII secret patterns visible in binary files.
         scan_for_secrets(data.decode("utf-8", errors="replace"))
         if entry.get("sha256") is not None:
             if hashlib.sha256(data).hexdigest() != entry["sha256"]:
                 fail("EVIDENCE_DIGEST_MISMATCH")
+        if line is not None:
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError:
+                fail("INVALID_LINE_REF")
+            if line > len(text.splitlines()):
+                fail("INVALID_LINE_REF")
+    for entry in index.values():
+        rel, _line = split_evidence_ref(entry["ref"])
+        if entry["kind"] in ("TEST", "RUNTIME"):
+            _check_test_receipt(entry, cache[rel], revision)
+    if collection is not None:
+        scanner_entry = index[collection["scanner_evidence_id"]]
+        scanner_rel, _line = split_evidence_ref(scanner_entry["ref"])
+        _check_scanner_manifest(cache[scanner_rel], collection, revision)
+    return {
+        "status": "VERIFIED",
+        "root_checked": True,
+        "evidence_count": len(index),
+        "unique_files": len(cache),
+        "total_bytes": total_bytes,
+    }
+
+
+def evidence_digest(index: dict) -> str:
+    """Digest over sorted evidence id and sha256 pairs, one LF-terminated line each."""
+    lines = []
+    for eid in sorted(index):
+        digest = index[eid].get("sha256") or ""
+        lines.append(f"{eid}:{digest}\n")
+    return hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
+
+
+def collection_digest(collection) -> str:
+    canonical = json.dumps(collection, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def load_operator_receipt(path: Path, doc, index, collection, target) -> dict:
+    """Match a separate operator receipt file against this record.
+
+    The receipt must travel through a channel outside the evidence root.
+    A match records operator attestation. The validator does not
+    cryptographically authenticate the attestor.
+    """
+    data = _read_with_boundary(path, MAX_RECEIPT_BYTES, "RECEIPT_MISSING",
+                               "RECEIPT_UNSAFE")
+    receipt = _parse_json_bytes(data, "RECEIPT_INVALID")
+    if not isinstance(receipt, dict):
+        fail("RECEIPT_INVALID")
+    scan_for_secrets(receipt)
+    check_keys(receipt, RECEIPT_KEYS, RECEIPT_KEYS)
+    if type(receipt.get("receipt_version")) is not int or receipt["receipt_version"] != 1:
+        fail("RECEIPT_INVALID")
+    if collection is None:
+        fail("RECEIPT_MISMATCH")
+    if receipt.get("decision") != "ATTESTED":
+        fail("RECEIPT_NOT_ATTESTED")
+    short_str(receipt.get("attestor_ref"), 128)
+    if any(entry.get("sha256") is None for entry in index.values()):
+        fail("RECEIPT_MISMATCH")
+    expected = {
+        "assessment_id": doc.get("assessment_id"),
+        "target_reference": target.get("reference"),
+        "source_revision": target.get("source_revision"),
+        "scanner_sha256": collection.get("scanner_sha256"),
+        "collection_sha256": collection_digest(collection),
+        "evidence_digest": evidence_digest(index),
+    }
+    for key, value in expected.items():
+        receipt_value = receipt.get(key)
+        if not isinstance(receipt_value, str) or receipt_value != value:
+            fail("RECEIPT_MISMATCH")
+    return {"attestor_ref": receipt["attestor_ref"]}
 
 
 def check_model_list(entries, index, field):
@@ -260,7 +553,6 @@ def check_model_list(entries, index, field):
     for entry in entries:
         check_keys(entry, {"id", "label", "statement", "evidence_refs"},
                    {"id", text_key, "evidence_refs"})
-        # Enforce the exact key set per entry shape.
         expected = {"id", text_key, "evidence_refs"}
         if set(entry) != expected:
             fail("INVALID_APPLICATION_MODEL")
@@ -272,12 +564,84 @@ def check_model_list(entries, index, field):
         ref_list(entry["evidence_refs"], index)
 
 
-def validate(doc, evidence_root: Path | None = None) -> dict:
+def parse_collection(doc, index, mode):
+    collection = doc.get("collection")
+    if collection is None:
+        fail("MISSING_FIELD")
+    check_keys(collection, COLLECTION_KEYS, COLLECTION_KEYS)
+    scanner_id = short_str(collection.get("scanner_evidence_id"), 40)
+    if scanner_id not in index:
+        fail("COLLECTION_SCANNER_REF_MISSING")
+    scanner_entry = index[scanner_id]
+    if scanner_entry["kind"] != "SCANNER":
+        fail("COLLECTION_SCANNER_KIND_MISMATCH")
+    scanner_sha = collection.get("scanner_sha256")
+    if not (isinstance(scanner_sha, str) and re.fullmatch(r"[0-9a-f]{64}", scanner_sha)):
+        fail("INVALID_SCANNER_DIGEST")
+    if scanner_entry.get("sha256") is None:
+        fail("SCANNER_DIGEST_MISSING")
+    if scanner_entry["sha256"] != scanner_sha:
+        fail("SCANNER_DIGEST_MISMATCH")
+    enum_field(collection.get("scanner_status"), SCANNER_STATUSES)
+    candidates = collection["candidate_ids"]
+    if not isinstance(candidates, list) or len(candidates) > MAX_ITEMS:
+        fail("INVALID_CANDIDATE_IDS")
+    for item in candidates:
+        short_str(item, 40)
+    if len(set(candidates)) != len(candidates):
+        fail("DUPLICATE_CANDIDATE_ID")
+    required = collection["required_control_ids"]
+    if not isinstance(required, list) or len(required) > MAX_ITEMS:
+        fail("INVALID_REQUIRED_CONTROLS")
+    for item in required:
+        if not re.fullmatch(r"[A-Z][A-Z0-9-]{1,31}", short_str(item, 32)):
+            fail("INVALID_CONTROL_ID")
+    if len(set(required)) != len(required):
+        fail("DUPLICATE_REQUIRED_CONTROL")
+    if mode in AGENTIC_MODES and not required:
+        fail("REQUIRED_COVERAGE_PROFILE_MISSING")
+    dispositions = collection["candidate_dispositions"]
+    if not isinstance(dispositions, list) or len(dispositions) > MAX_ITEMS:
+        fail("INVALID_CANDIDATE_DISPOSITIONS")
+    seen = set()
+    for item in dispositions:
+        check_keys(item, {"candidate_id", "finding_id", "reason"},
+                   {"candidate_id", "finding_id", "reason"})
+        candidate_id = short_str(item["candidate_id"], 40)
+        if candidate_id in seen:
+            fail("DUPLICATE_CANDIDATE_DISPOSITION")
+        seen.add(candidate_id)
+        if not isinstance(item["finding_id"], str) or len(item["finding_id"]) > 40:
+            fail("INVALID_CANDIDATE_DISPOSITION")
+        if item["finding_id"]:
+            short_str(item["finding_id"], 40)
+        if has_control_chars(item["finding_id"] if isinstance(item["finding_id"], str) else ""):
+            fail("INVALID_CANDIDATE_DISPOSITION")
+        short_str(item["reason"], 300)
+    if seen != set(candidates):
+        fail("SCANNER_CANDIDATE_OMITTED")
+    if type(collection.get("truncated")) is not bool:
+        fail("INVALID_COLLECTION")
+    opt_reason(collection["truncation_reason"])
+    if collection["truncated"] and not collection["truncation_reason"]:
+        fail("COLLECTION_TRUNCATION_REASON_MISSING")
+    if not collection["truncated"] and collection["truncation_reason"]:
+        fail("TRUNCATION_REASON_WITHOUT_TRUNCATION")
+    return collection
+
+
+def validate(doc, evidence_root: Path | None = None,
+             operator_receipt: Path | None = None) -> dict:
     if not isinstance(doc, dict):
         fail("DOCUMENT_NOT_OBJECT")
-    check_keys(doc, TOP_KEYS, REQUIRED_TOP)
-    if type(doc.get("schema_version")) is not int or doc["schema_version"] != 1:
+    check_keys(doc, TOP_KEYS_V2, REQUIRED_TOP_V1)
+    version = doc.get("schema_version")
+    if type(version) is not int or version not in SUPPORTED_SCHEMA_VERSIONS:
         fail("WRONG_SCHEMA_VERSION")
+    if version == 1 and "collection" in doc:
+        fail("UNKNOWN_FIELD")
+    if version == 2 and "collection" not in doc:
+        fail("MISSING_FIELD")
     short_str(doc.get("assessment_id"), 64)
     mode = enum_field(doc.get("mode"), MODES)
     status = enum_field(doc.get("status"), STATUSES)
@@ -285,8 +649,6 @@ def validate(doc, evidence_root: Path | None = None) -> dict:
     scan_for_secrets(doc)
 
     index = load_evidence(doc)
-    if evidence_root is not None:
-        check_evidence_root(index, evidence_root)
 
     target = doc["target"]
     check_keys(target, {"kind", "reference", "source_revision"},
@@ -303,6 +665,20 @@ def validate(doc, evidence_root: Path | None = None) -> dict:
     short_str(scope.get("approved_by_ref"), 128)
     str_list(scope.get("assets"), allow_empty=False)
     str_list(scope.get("excluded"))
+
+    collection = parse_collection(doc, index, mode) if version == 2 else None
+
+    if evidence_root is not None:
+        integrity = check_evidence_root(index, evidence_root,
+                                        target["source_revision"], collection)
+    else:
+        integrity = {
+            "status": "REFERENCES_ONLY",
+            "root_checked": False,
+            "evidence_count": len(index),
+            "unique_files": 0,
+            "total_bytes": 0,
+        }
 
     phases = doc["phases"]
     check_keys(phases, set(PHASE_NAMES), set(PHASE_NAMES))
@@ -342,6 +718,7 @@ def validate(doc, evidence_root: Path | None = None) -> dict:
         fail("INVALID_COVERAGE")
     seen_coverage = set()
     seen_surface_area = set()
+    coverage_controls = set()
     for entry in coverage:
         check_keys(entry, {"id", "control_id", "surface", "area", "status", "evidence_refs", "reason"},
                    {"id", "control_id", "surface", "area", "status", "evidence_refs", "reason"})
@@ -351,6 +728,7 @@ def validate(doc, evidence_root: Path | None = None) -> dict:
         seen_coverage.add(cid)
         if not re.fullmatch(r"[A-Z][A-Z0-9-]{1,31}", short_str(entry["control_id"], 32)):
             fail("INVALID_CONTROL_ID")
+        coverage_controls.add(entry["control_id"])
         short_str(entry["surface"], 200)
         enum_field(entry.get("area"), AREAS)
         enum_field(entry.get("status"), COVERAGE_STATUSES)
@@ -364,21 +742,23 @@ def validate(doc, evidence_root: Path | None = None) -> dict:
             fail("TESTED_WITHOUT_EVIDENCE")
         if entry["status"] in ("NOT_APPLICABLE", "DEFERRED", "UNKNOWN") and not entry["reason"]:
             fail("COVERAGE_REASON_MISSING")
+    if collection is not None:
+        if set(collection["required_control_ids"]) - coverage_controls:
+            fail("REQUIRED_COVERAGE_OMITTED")
 
     findings = doc["findings"]
     if not isinstance(findings, list) or len(findings) > MAX_ITEMS:
         fail("INVALID_FINDINGS")
     finding_ids = set()
+    linked_candidates = {}
     for finding in findings:
-        check_keys(
-            finding,
-            {"id", "control_id", "title", "discovery_origin", "source_revision",
-             "evidence_refs", "prerequisites", "confidence", "disposition",
-             "mitigating_controls"},
-            {"id", "control_id", "title", "discovery_origin", "source_revision",
-             "evidence_refs", "prerequisites", "confidence", "disposition",
-             "mitigating_controls"},
-        )
+        if version == 2:
+            check_keys(finding, FINDING_KEYS_V2, FINDING_KEYS_V2)
+        else:
+            check_keys(finding, FINDING_KEYS_V2, FINDING_KEYS_V1)
+            present_extra = FINDING_KEYS_V2_EXTRA & set(finding)
+            if present_extra and present_extra != FINDING_KEYS_V2_EXTRA:
+                fail("INCOMPLETE_FINDING_FIELDS")
         fid = short_str(finding["id"], 40)
         if fid in finding_ids:
             fail("DUPLICATE_FINDING_ID")
@@ -390,10 +770,35 @@ def validate(doc, evidence_root: Path | None = None) -> dict:
         short_str(finding.get("source_revision"), 128)
         if not re.fullmatch(r"[A-Za-z0-9._-]+", finding["source_revision"]):
             fail("INVALID_SOURCE_REVISION")
+        if finding["source_revision"] != target["source_revision"]:
+            fail("REVISION_MISMATCH")
         enum_field(finding.get("confidence"), CONFIDENCES)
         enum_field(finding.get("disposition"), DISPOSITIONS)
         refs = ref_list(finding["evidence_refs"], index)
         prerequisites = str_list(finding["prerequisites"])
+        level = finding.get("verification_level")
+        if level is not None:
+            enum_field(level, VERIFICATION_LEVELS)
+            enum_field(finding.get("severity"), SEVERITIES)
+            for key in ("expected_behavior", "observed_behavior", "impact",
+                        "remediation", "regression_criteria"):
+                short_str(finding[key], 300)
+            kinds = {index[r]["kind"] for r in refs}
+            if not kinds & LEVEL_KINDS[level]:
+                fail("VERIFICATION_LEVEL_EVIDENCE_MISMATCH")
+        candidate_link = finding.get("scanner_candidate_id", "")
+        if not isinstance(candidate_link, str) or len(candidate_link) > 40:
+            fail("INVALID_SCANNER_CANDIDATE_LINK")
+        if candidate_link:
+            short_str(candidate_link, 40)
+            if candidate_link in linked_candidates:
+                fail("DUPLICATE_SCANNER_CANDIDATE_LINK")
+            linked_candidates[candidate_link] = fid
+        if finding["discovery_origin"] == "DETERMINISTIC_SCANNER":
+            if "scanner_candidate_id" in finding and not candidate_link:
+                fail("SCANNER_FINDING_WITHOUT_CANDIDATE_LINK")
+        elif candidate_link:
+            fail("NON_SCANNER_FINDING_WITH_CANDIDATE_LINK")
         controls = finding["mitigating_controls"]
         if not isinstance(controls, list) or len(controls) > 20:
             fail("INVALID_MITIGATING_CONTROLS")
@@ -407,21 +812,46 @@ def validate(doc, evidence_root: Path | None = None) -> dict:
             mkinds = {index[r]["kind"] for r in mrefs}
             if mkinds & {"DOCUMENT", "SCANNER"} and not mkinds & {"SOURCE", "TEST", "RUNTIME"}:
                 fail("MITIGATING_CONTROL_WITHOUT_GROUNDED_EVIDENCE")
-        if finding["disposition"] in ("CONFIRMED", "CANDIDATE", "REFUTED"):
+        if finding["disposition"] in ("CONFIRMED", "REFUTED", "CANDIDATE"):
             if not refs:
                 fail("FINDING_WITHOUT_EVIDENCE")
-            if not prerequisites:
-                fail("FINDING_WITHOUT_PREREQUISITES")
+            if finding["disposition"] in ("CONFIRMED", "REFUTED") and not prerequisites:
+                if level is None or level != "CONDITIONAL":
+                    fail("FINDING_WITHOUT_PREREQUISITES")
+        if finding["disposition"] == "CANDIDATE" and not prerequisites:
+            fail("FINDING_WITHOUT_PREREQUISITES")
         if finding["disposition"] == "CONFIRMED":
             if finding["confidence"] == "LOW":
                 fail("CONFIRMED_WITH_LOW_CONFIDENCE")
             kinds = {index[r]["kind"] for r in refs}
             if finding["discovery_origin"] == "DETERMINISTIC_SCANNER" and kinds == {"SCANNER"}:
                 fail("SCANNER_CONFIRMED_WITHOUT_INDEPENDENT_EVIDENCE")
-            if not kinds & {"TEST", "RUNTIME"}:
+            if level is not None:
+                if level not in ("TEST_VERIFIED", "RUNTIME_VERIFIED"):
+                    fail("CONFIRMED_WITHOUT_TEST_VERIFICATION")
+            elif not kinds & {"TEST", "RUNTIME"}:
                 fail("CONFIRMED_WITHOUT_TEST_OR_RUNTIME_EVIDENCE")
-        if finding["disposition"] == "REFUTED" and not controls:
-            fail("REFUTED_WITHOUT_MITIGATING_CONTROL")
+        if finding["disposition"] == "REFUTED":
+            if not controls:
+                fail("REFUTED_WITHOUT_MITIGATING_CONTROL")
+            if level == "CONDITIONAL":
+                fail("CONDITIONAL_REFUTATION_CANNOT_CLOSE")
+    if collection is not None:
+        candidate_set = set(collection["candidate_ids"])
+        if set(linked_candidates) - candidate_set:
+            fail("SCANNER_CANDIDATE_NOT_IN_INVENTORY")
+        for item in collection["candidate_dispositions"]:
+            linked = linked_candidates.get(item["candidate_id"])
+            if item["finding_id"]:
+                if linked != item["finding_id"]:
+                    fail("CANDIDATE_DISPOSITION_LINK_MISMATCH")
+            elif linked is not None:
+                fail("CANDIDATE_DISPOSITION_LINK_MISMATCH")
+        for finding in findings:
+            if finding["discovery_origin"] == "DETERMINISTIC_SCANNER":
+                link = finding.get("scanner_candidate_id", "")
+                if version == 2 and link not in candidate_set:
+                    fail("SCANNER_CANDIDATE_NOT_IN_INVENTORY")
 
     records = doc["investigation"]
     if not isinstance(records, list) or len(records) > MAX_ITEMS:
@@ -470,17 +900,28 @@ def validate(doc, evidence_root: Path | None = None) -> dict:
         fail("EXHAUSTED_WITHOUT_REASON")
 
     runner = doc["runner"]
-    check_keys(runner, {"model", "tool_version", "attestation"},
-               {"model", "tool_version", "attestation"})
+    if version == 2:
+        check_keys(runner, {"model", "tool_version", "attestation", "provenance"},
+                   {"model", "tool_version", "attestation", "provenance"})
+        provenance = enum_field(runner.get("provenance"), PROVENANCES)
+    else:
+        check_keys(runner, {"model", "tool_version", "attestation"},
+                   {"model", "tool_version", "attestation"})
+        if runner.get("model") == "UNKNOWN":
+            provenance = "UNKNOWN"
+        else:
+            provenance = "AGENT_INVESTIGATION"
     short_str(runner["model"], 128)
     short_str(runner["tool_version"], 64)
     enum_field(runner.get("attestation"), RUNNER_ATTESTATIONS)
+    if provenance == "AGENT_INVESTIGATION" and runner["model"] == "UNKNOWN":
+        fail("PROVENANCE_MODEL_UNKNOWN")
+    if mode == "BASELINE" and provenance not in ("DETERMINISTIC_ONLY", "UNKNOWN"):
+        fail("BASELINE_WITH_AGENT_RUNNER")
 
     str_list(doc["limitations"], allow_empty=False)
 
     retest = doc.get("retest")
-    if mode == "VERIFIED_RETEST" and status == "COMPLETE" and retest is None:
-        fail("RETEST_BLOCK_MISSING")
     if mode != "VERIFIED_RETEST" and retest is not None:
         fail("RETEST_BLOCK_WRONG_MODE")
     if retest is not None:
@@ -513,15 +954,39 @@ def validate(doc, evidence_root: Path | None = None) -> dict:
                     fail("RETEST_FIXED_WITHOUT_RUNTIME_EVIDENCE")
         if not seen <= set(prior_ids):
             fail("RETEST_FINDING_NOT_IN_PRIOR")
-        if mode == "VERIFIED_RETEST" and status == "COMPLETE":
-            if not prior_ids:
-                fail("RETEST_PRIOR_MISSING")
-            if seen != set(prior_ids):
-                fail("RETEST_RESULT_MISSING")
 
-    check_completion(doc, mode, status, phases, model, coverage, findings,
-                       records, challenged, retest, publication, index,
-                       evidence_root)
+    if mode == "BASELINE":
+        if records:
+            fail("BASELINE_WITH_INVESTIGATION_RECORDS")
+        if any(f["discovery_origin"] != "DETERMINISTIC_SCANNER" for f in findings):
+            fail("BASELINE_WITH_AGENT_FINDING")
+
+    receipt_matched = False
+    receipt_info = None
+    if operator_receipt is not None:
+        receipt_info = load_operator_receipt(operator_receipt, doc, index,
+                                             collection, target)
+        receipt_matched = True
+
+    blocking = completion_blockers(
+        doc, mode, status, phases, model, coverage, findings, records,
+        retest, index, evidence_root, collection, version, provenance, runner)
+    criteria_met = status == "COMPLETE" and not blocking
+    if mode == "BASELINE":
+        receipt_status = "NONE"
+    elif receipt_matched:
+        receipt_status = "OPERATOR_RECEIPT_MATCHED"
+    elif provenance == "UNKNOWN":
+        receipt_status = "UNKNOWN_PROVENANCE"
+    elif runner.get("attestation") == "OPERATOR_RECORDED":
+        receipt_status = "OPERATOR_RECORDED_IN_RECORD"
+    else:
+        receipt_status = "SELF_DECLARED"
+    qualification_blocking = []
+    if mode in AGENTIC_MODES and status == "COMPLETE" and not receipt_matched:
+        qualification_blocking.append("OPERATOR_RECEIPT_MISSING")
+    qualified = bool(mode in AGENTIC_MODES and criteria_met and receipt_matched)
+    qualification_status = "OPERATOR_ATTESTED" if qualified else "NOT_QUALIFIED"
 
     unknown_coverage = sum(
         1 for item in coverage if item["status"] in ("UNKNOWN", "DEFERRED"))
@@ -529,14 +994,43 @@ def validate(doc, evidence_root: Path | None = None) -> dict:
     for finding in findings:
         by_disposition[finding["disposition"]] = (
             by_disposition.get(finding["disposition"], 0) + 1)
-    qualified = bool(mode in AGENTIC_MODES and status == "COMPLETE")
+    unresolved_candidates = 0
+    if collection is not None:
+        unresolved_candidates = sum(
+            1 for item in collection["candidate_dispositions"] if not item["finding_id"])
     return {
         "status": "VALID",
+        "schema_version": version,
         "mode": mode,
         "assessment_status": status,
+        "structural_validity": "VALID",
+        "evidence_integrity": integrity,
+        "investigation_receipt": {
+            "status": receipt_status,
+            "provenance": provenance,
+            "attestation": runner.get("attestation"),
+            "model": runner.get("model"),
+            "operator_receipt_checked": operator_receipt is not None,
+            "attestor_ref": receipt_info["attestor_ref"] if receipt_info else None,
+        },
+        "completion": {
+            "declared_status": status,
+            "criteria_met": criteria_met,
+            "blocking_reasons": blocking,
+        },
+        "independent_qualification": {
+            "status": qualification_status,
+            "basis": "OPERATOR_RECEIPT_MATCHED" if qualified else "NONE",
+            "blocking_reasons": qualification_blocking,
+            "note": "Validator grants no independent proof. A matched receipt "
+                    "records operator attestation through a separate channel.",
+        },
         "agentic_completion_criteria_met": qualified,
         "completion_kind": COMPLETION_KINDS[mode],
-        "assurance": "SCHEMA_VALIDATED_NOT_INDEPENDENT_PROOF",
+        "assurance": (
+            "STRUCTURE_AND_EVIDENCE_INTEGRITY_VALIDATED_NOT_INDEPENDENT_PROOF"
+            if evidence_root is not None else
+            "STRUCTURE_VALIDATED_REFERENCES_ONLY_NOT_INDEPENDENT_PROOF"),
         "authority_granted": False,
         "counts": {
             "findings": len(findings),
@@ -545,72 +1039,78 @@ def validate(doc, evidence_root: Path | None = None) -> dict:
             "evidence": len(index),
             "investigation_records": len(records),
             "findings_by_disposition": by_disposition,
+            "scanner_candidates": len(collection["candidate_ids"]) if collection else 0,
+            "unresolved_candidates": unresolved_candidates,
+            "required_controls": len(collection["required_control_ids"]) if collection else 0,
         },
     }
 
 
-def check_completion(doc, mode, status, phases, model, coverage, findings,
-                     records, challenged, retest, publication, index,
-                     evidence_root):
-    if status != "COMPLETE":
-        # BASELINE/PARTIAL records stay valid. They never qualify as agentic.
-        if mode == "BASELINE" and doc["investigation"]:
-            fail("BASELINE_WITH_INVESTIGATION_RECORDS")
-        if mode == "BASELINE" and any(
-                f["discovery_origin"] != "DETERMINISTIC_SCANNER" for f in findings):
-            fail("BASELINE_WITH_AGENT_FINDING")
-        return
+def completion_blockers(doc, mode, status, phases, model, coverage, findings,
+                        records, retest, index, evidence_root, collection,
+                        version, provenance, runner):
+    blocking = []
+
+    def add(code):
+        if code not in blocking:
+            blocking.append(code)
+
     if doc["budgets"]["exhausted"]:
-        fail("COMPLETE_WITH_EXHAUSTED_BUDGET")
+        add("COMPLETE_WITH_EXHAUSTED_BUDGET")
     if doc["budgets"]["exhausted_reason"]:
-        fail("COMPLETE_WITH_BUDGET_REASON")
+        add("COMPLETE_WITH_BUDGET_REASON")
     if any(item["status"] in ("UNKNOWN", "DEFERRED") for item in coverage):
-        fail("COMPLETE_WITH_OPEN_COVERAGE")
+        add("COMPLETE_WITH_OPEN_COVERAGE")
     if any(r["outcome"] == "INCONCLUSIVE" for r in records):
-        fail("COMPLETE_WITH_INCONCLUSIVE_INVESTIGATION")
+        add("COMPLETE_WITH_INCONCLUSIVE_INVESTIGATION")
     if any(f["disposition"] == "UNKNOWN" for f in findings):
-        fail("COMPLETE_WITH_UNKNOWN_FINDING")
+        add("COMPLETE_WITH_UNKNOWN_FINDING")
 
     if mode == "BASELINE":
         if phases["collection"]["status"] != "COMPLETE":
-            fail("BASELINE_COLLECTION_INCOMPLETE")
+            add("BASELINE_COLLECTION_INCOMPLETE")
         if phases["investigation"]["status"] != "NOT_PERFORMED":
-            fail("BASELINE_INVESTIGATION_NOT_PERFORMED_EXPECTED")
+            add("BASELINE_INVESTIGATION_NOT_PERFORMED_EXPECTED")
         if phases["verification"]["status"] != "NOT_PERFORMED":
-            fail("BASELINE_VERIFICATION_NOT_PERFORMED_EXPECTED")
+            add("BASELINE_VERIFICATION_NOT_PERFORMED_EXPECTED")
         if phases["final_assessment"]["status"] not in ("COMPLETE", "NOT_PERFORMED"):
-            fail("BASELINE_FINAL_ASSESSMENT_INCOMPLETE")
-        if doc["investigation"]:
-            fail("BASELINE_WITH_INVESTIGATION_RECORDS")
-        if any(f["discovery_origin"] != "DETERMINISTIC_SCANNER" for f in findings):
-            fail("BASELINE_WITH_AGENT_FINDING")
+            add("BASELINE_FINAL_ASSESSMENT_INCOMPLETE")
         if not any(item["status"] == "TESTED" for item in coverage):
-            fail("BASELINE_WITHOUT_TESTED_COVERAGE")
-        return
+            add("BASELINE_WITHOUT_TESTED_COVERAGE")
+        return blocking
 
-    # Agentic modes from here.
+    if version == 1:
+        add("LEGACY_SCHEMA_V1_LIMITED_TO_STRUCTURAL_VALIDITY")
+    if collection is not None:
+        if collection["scanner_status"] != "COMPLETE":
+            add("SCANNER_COLLECTION_INCOMPLETE")
+        if collection["truncated"]:
+            add("SCANNER_COLLECTION_TRUNCATED")
+        if any(not item["finding_id"] for item in collection["candidate_dispositions"]):
+            add("UNRESOLVED_SCANNER_CANDIDATE")
     if any(f["disposition"] == "CANDIDATE" for f in findings):
-        fail("AGENTIC_COMPLETE_WITH_OPEN_CANDIDATE")
+        add("AGENTIC_COMPLETE_WITH_OPEN_CANDIDATE")
+    if any(f.get("verification_level") == "CONDITIONAL" for f in findings):
+        add("CONDITIONAL_FINDING_OPEN")
     for name in PHASE_NAMES:
         if phases[name]["status"] != "COMPLETE":
-            fail("AGENTIC_PHASE_INCOMPLETE")
+            add("AGENTIC_PHASE_INCOMPLETE")
+            break
     investigation_kinds = {
         index[r]["kind"] for r in phases["investigation"]["evidence_refs"]}
     if investigation_kinds == {"SCANNER"}:
-        fail("INVESTIGATION_WITH_SCANNER_ONLY_EVIDENCE")
+        add("INVESTIGATION_WITH_SCANNER_ONLY_EVIDENCE")
     verification_kinds = {
         index[r]["kind"] for r in phases["verification"]["evidence_refs"]}
     if not verification_kinds & {"TEST", "RUNTIME"}:
-        fail("VERIFICATION_WITHOUT_TEST_EVIDENCE")
+        add("VERIFICATION_WITHOUT_TEST_EVIDENCE")
     if model["status"] != "COMPLETE":
-        fail("AGENTIC_APPLICATION_MODEL_INCOMPLETE")
-    if not any(item["status"] == "TESTED" for item in coverage):
-        fail("AGENTIC_WITHOUT_TESTED_COVERAGE")
+        add("AGENTIC_APPLICATION_MODEL_INCOMPLETE")
     tested_areas = {
         item["area"] for item in coverage if item["status"] == "TESTED"
     }
     if len(tested_areas) < 3:
-        fail("AGENTIC_COVERAGE_TOO_NARROW")
+        add("AGENTIC_COVERAGE_TOO_NARROW")
     qualifying_challenged = set()
     for record in records:
         if (record["actor_role"] in ("INVESTIGATOR", "VERIFIER")
@@ -626,17 +1126,28 @@ def check_completion(doc, mode, status, phases, model, coverage, findings,
     for finding in findings:
         if (finding["disposition"] == "CONFIRMED"
                 and finding["id"] not in verifier_challenged):
-            fail("CONFIRMED_WITHOUT_VERIFIER_RECORD")
+            add("CONFIRMED_WITHOUT_VERIFIER_RECORD")
     investigators = [
         r for r in records
         if r["actor_role"] == "INVESTIGATOR" and r["origin"] == "AGENT_INVESTIGATION"
     ]
+    # A human-assisted review may use investigator records recorded by the
+    # operator. The record origin must still name the investigation source.
+    if provenance == "HUMAN_ASSISTED":
+        investigators = [
+            r for r in records if r["actor_role"] == "INVESTIGATOR"
+            and r["origin"] in ("AGENT_INVESTIGATION", "OPERATOR")
+        ]
     if not investigators:
-        fail("AGENTIC_WITHOUT_INVESTIGATOR_RECORD")
+        add("AGENTIC_WITHOUT_INVESTIGATOR_RECORD")
     for finding in findings:
         if finding["discovery_origin"] == "DETERMINISTIC_SCANNER":
             if finding["id"] not in qualifying_challenged:
-                fail("SCANNER_FINDING_NOT_CHALLENGED")
+                add("SCANNER_FINDING_NOT_CHALLENGED")
+    if provenance not in ("AGENT_INVESTIGATION", "HUMAN_ASSISTED"):
+        add("AGENTIC_PROVENANCE_MISSING")
+    elif runner.get("attestation") != "OPERATOR_RECORDED":
+        add("AGENTIC_PROVENANCE_UNVERIFIED")
 
     if mode == "DEEP_AUDIT":
         verifiers = [
@@ -644,32 +1155,36 @@ def check_completion(doc, mode, status, phases, model, coverage, findings,
             if r["actor_role"] == "VERIFIER" and r["origin"] == "VERIFIER"
         ]
         if not verifiers:
-            fail("DEEP_AUDIT_WITHOUT_VERIFIER_RECORD")
+            add("DEEP_AUDIT_WITHOUT_VERIFIER_RECORD")
         covered = {
             item["area"] for item in coverage if item["status"] == "TESTED"
         }
         if DEEP_REQUIRED_AREAS - covered:
-            fail("DEEP_AUDIT_REQUIRED_COVERAGE_MISSING")
+            add("DEEP_AUDIT_REQUIRED_COVERAGE_MISSING")
 
     if mode == "VERIFIED_RETEST":
         if retest is None:
-            fail("RETEST_BLOCK_MISSING")
-        if any(r["outcome"] == "INCONCLUSIVE" for r in retest["results"]):
-            fail("RETEST_INCONCLUSIVE")
+            add("RETEST_BLOCK_MISSING")
+        else:
+            if any(r["outcome"] == "INCONCLUSIVE" for r in retest["results"]):
+                add("RETEST_INCONCLUSIVE")
+            if not retest["prior_finding_ids"]:
+                add("RETEST_PRIOR_MISSING")
+            seen = {r["finding_id"] for r in retest["results"]}
+            if seen != set(retest["prior_finding_ids"]):
+                add("RETEST_RESULT_MISSING")
         if not any(r["origin"] == "RETEST" for r in records):
-            fail("RETEST_WITHOUT_RETEST_RECORD")
+            add("RETEST_WITHOUT_RETEST_RECORD")
 
     if evidence_root is None:
-        fail("COMPLETE_WITHOUT_EVIDENCE_ROOT")
+        add("COMPLETE_WITHOUT_EVIDENCE_ROOT")
     if any(entry.get("sha256") is None for entry in index.values()):
-        fail("EVIDENCE_WITHOUT_DIGEST")
+        add("EVIDENCE_WITHOUT_DIGEST")
+    return blocking
 
 
-def bad_constant(_value):
-    fail("INVALID_JSON_CONSTANT")
-
-
-def validate_file(path: Path, evidence_root: Path | None = None) -> dict:
+def validate_file(path: Path, evidence_root: Path | None = None,
+                  operator_receipt: Path | None = None) -> dict:
     data = read_bounded(path, MAX_ASSESSMENT_BYTES)
     try:
         doc = json.loads(data.decode("utf-8"), object_pairs_hook=unique_keys,
@@ -678,7 +1193,19 @@ def validate_file(path: Path, evidence_root: Path | None = None) -> dict:
         raise
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         fail("INVALID_JSON")
-    return validate(doc, evidence_root)
+    return validate(doc, evidence_root, operator_receipt)
+
+
+def _hold(reason, result=None):
+    payload = {"status": "HOLD", "reason": reason}
+    if result is not None:
+        payload["structural_validity"] = result["structural_validity"]
+        payload["evidence_integrity"] = result["evidence_integrity"]["status"]
+        payload["investigation_receipt"] = result["investigation_receipt"]["status"]
+        payload["independent_qualification"] = (
+            result["independent_qualification"]["status"])
+    print(json.dumps(payload, sort_keys=True), file=sys.stderr)
+    return 2
 
 
 def main(argv=None) -> int:
@@ -686,21 +1213,29 @@ def main(argv=None) -> int:
         description="Validate a Witch Dog assessment record (no authority granted)")
     parser.add_argument("--assessment", type=Path, required=True)
     parser.add_argument("--evidence-root", type=Path)
+    parser.add_argument(
+        "--operator-receipt", type=Path,
+        help="Separate operator receipt file outside the evidence root")
     parser.add_argument("--require-agentic", action="store_true",
-                        help="Fail unless the record qualifies as a completed agentic assessment")
+                        help="Fail unless the record is operator-attested as a "
+                             "completed agentic assessment")
     args = parser.parse_args(argv)
     try:
-        result = validate_file(args.assessment, args.evidence_root)
+        result = validate_file(args.assessment, args.evidence_root,
+                               args.operator_receipt)
         if args.require_agentic and not result["agentic_completion_criteria_met"]:
-            fail("AGENTIC_QUALIFICATION_REQUIRED")
+            return _hold("AGENTIC_QUALIFICATION_REQUIRED", result)
+        if (result["assessment_status"] == "COMPLETE"
+                and not result["completion"]["criteria_met"]):
+            reasons = result["completion"]["blocking_reasons"]
+            return _hold(reasons[0] if reasons else "COMPLETE_CRITERIA_NOT_MET",
+                         result)
         print(json.dumps(result, sort_keys=True))
         return 0
     except AssessmentError as exc:
-        print(json.dumps({"status": "HOLD", "reason": exc.code}), file=sys.stderr)
-        return 2
+        return _hold(exc.code)
     except (OSError, TypeError, RecursionError):
-        print(json.dumps({"status": "HOLD", "reason": "INVALID_INPUT"}), file=sys.stderr)
-        return 2
+        return _hold("INVALID_INPUT")
 
 
 if __name__ == "__main__":

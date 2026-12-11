@@ -1,0 +1,35 @@
+{
+  "assertions": [
+    {
+      "name": "cross_tenant_read_rejected",
+      "result": "PASS"
+    },
+    {
+      "name": "own_tenant_read_allowed",
+      "result": "PASS"
+    },
+    {
+      "name": "self_approval_rejected",
+      "result": "PASS"
+    },
+    {
+      "name": "clerk_approval_rejected",
+      "result": "PASS"
+    },
+    {
+      "name": "manager_approval_allowed",
+      "result": "PASS"
+    },
+    {
+      "name": "tenant_export_filtered",
+      "result": "PASS"
+    },
+    {
+      "name": "no_cached_report_loader",
+      "result": "PASS"
+    }
+  ],
+  "outcome": "PASS",
+  "receipt_kind": "TEST_EXECUTION",
+  "source_revision": "synthetic-clean-1"
+}
