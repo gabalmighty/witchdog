@@ -16,6 +16,8 @@ MAX_RECORDS = 10_000
 MAX_LOCKFILES = 16
 MAX_SCAN_LOCKFILES = 128
 MAX_FINDINGS = 1_000
+# Match the shared tracked-name ceiling in scan_boundary.py.
+MAX_TRACKED = 100_000
 MAX_DEPTH = 16
 MAX_AGE_DAYS = 30
 
@@ -448,7 +450,7 @@ def inspect(repo, repo_name, tracked, database, index, file_budget, finding_budg
     except (OSError, ValueError):
         gaps.append("Repository path unavailable or linked")
         return summary, findings, 0
-    if len(tracked) >= 10_000:
+    if len(tracked) >= MAX_TRACKED:
         gaps.append("Git index file count reached its limit")
     recognized = PARSERS.keys() | UNSUPPORTED
     candidates = sorted({name for name in tracked if name.rsplit("/", 1)[-1] in recognized})

@@ -345,7 +345,9 @@ class ScannerIntegrationTests(unittest.TestCase):
                 scan.assert_called_with(Path("fixtures"), Path("results"), 25,
                                         include_inventory=value, database=None, source_sast=False,
                                         include_git_provenance=False, intel_dir=None,
-                                        intel_max_age_hours=None)
+                                        intel_max_age_hours=None,
+                                        budgets=scanner.normalize_budgets(None),
+                                        features=None)
             with (mock.patch.object(sys, "argv", command + ["--host-inv"]), redirect_stderr(io.StringIO()),
                   self.assertRaises(SystemExit) as error):
                 scanner.main()

@@ -8,9 +8,13 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from pathlib import Path, PureWindowsPath
 
-MAX_INDEX = 2_000_000
-MAX_NAMES_BYTES = 2_000_000
-MAX_NAMES = 10_000
+MAX_INDEX = 32_000_000
+MAX_NAMES_BYTES = 16_000_000
+MAX_NAMES = 100_000
+# Hard ceilings. A caller may lower a limit. A caller may not exceed a ceiling.
+MAX_INDEX_CEILING = 32_000_000
+MAX_NAMES_BYTES_CEILING = 16_000_000
+MAX_NAMES_CEILING = 100_000
 GIT_TIMEOUT = 10
 SENSITIVE = re.compile(
     r"(?:^|/)(?:\.env(?:\.[^/]*)?|\.npmrc|id_rsa|id_ed25519|[^/]*\.(?:pem|p12|pfx|key))(?=/|$)", re.I,
@@ -127,12 +131,50 @@ def repo_regular_file(repo, name):
         return False
 
 
+def _git_marker(directory):
+    try:
+        (directory / ".git").lstat()
+    except OSError:
+        return False
+    return True
+
+
+def _same_path(left, right):
+    return os.path.normcase(os.path.realpath(left)) == os.path.normcase(os.path.realpath(right))
+
+
+def require_output_outside_worktrees(path, trusted_checkout=None):
+    """Refuse an output path inside any Git worktree or behind a linked part.
+
+    Only output ancestors are inspected. The one documented exception is
+    the trusted Witch Dog checkout's ignored ``.witchdog`` folder.
+    """
+    path = local_path(path)
+    trusted = Path(trusted_checkout).resolve() if trusted_checkout else Path(__file__).resolve().parents[1]
+    for ancestor in (path, *path.parents):
+        try:
+            info = ancestor.lstat()
+        except OSError:
+            continue
+        if linked(info):
+            raise ValueError("Output path contains a linked component")
+        if _git_marker(ancestor):
+            allowed_trusted = (
+                _same_path(ancestor, trusted)
+                and path.is_relative_to(trusted / ".witchdog"))
+            if not allowed_trusted:
+                raise ValueError("Output folder is inside a Git worktree")
+            break
+    return path
+
+
 def new_output(path, forbidden):
     path = local_path(path)
     if path == Path(path.anchor) or any(path.is_relative_to(repo) for repo in forbidden):
         raise ValueError("Choose a new report folder outside scanned repositories")
     if any(part.casefold() == ".git" for part in path.parts):
         raise ValueError("Do not save reports under Git metadata")
+    require_output_outside_worktrees(path)
     directory_chain(path.parent, create=True)
     path.mkdir(mode=0o700, exist_ok=False)
     return path, require_directory(path)
@@ -176,13 +218,35 @@ def index_config(data):
     raise ValueError("Unsupported or invalid Git index checksum")
 
 
-def read_index(repo, scope=None):
-    """List copied index names. Never load the audited repository's Git config."""
+def _bounded_limit(value, default, ceiling):
+    if value is None:
+        return default
+    if type(value) is not int or not 1 <= value <= ceiling:
+        raise ValueError("Index limit outside supported range")
+    return value
+
+
+def read_index(repo, scope=None, *, max_names=None, max_names_bytes=None,
+               max_index_bytes=None):
+    """List copied index names. Never load the audited repository's Git config.
+
+    Limits stay explicit and bounded. The defaults support repositories with
+    more than 10,000 tracked files. An over-limit index returns None. The
+    caller records that state. It must not imply complete coverage.
+    """
+    try:
+        max_names = _bounded_limit(max_names, MAX_NAMES, MAX_NAMES_CEILING)
+        max_names_bytes = _bounded_limit(
+            max_names_bytes, MAX_NAMES_BYTES, MAX_NAMES_BYTES_CEILING)
+        max_index_bytes = _bounded_limit(
+            max_index_bytes, MAX_INDEX, MAX_INDEX_CEILING)
+    except (TypeError, ValueError):
+        return None
     try:
         metadata = repo / ".git"
         directory_chain(metadata)
         try:
-            data = regular_file(metadata / "index", MAX_INDEX)
+            data = regular_file(metadata / "index", max_index_bytes)
         except FileNotFoundError:
             return []
         config = index_config(data)
@@ -208,10 +272,10 @@ def read_index(repo, scope=None):
             with subprocess.Popen(command, cwd=scratch, env=env, stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
                 with ThreadPoolExecutor(max_workers=1) as pool:
-                    reading = pool.submit(proc.stdout.read, MAX_NAMES_BYTES + 1)
+                    reading = pool.submit(proc.stdout.read, max_names_bytes + 1)
                     try:
                         output = reading.result(timeout=GIT_TIMEOUT)
-                        if len(output) > MAX_NAMES_BYTES or proc.wait(timeout=1) != 0:
+                        if len(output) > max_names_bytes or proc.wait(timeout=1) != 0:
                             return None
                     finally:
                         if proc.poll() is None:
@@ -219,7 +283,7 @@ def read_index(repo, scope=None):
             if output and not output.endswith(b"\0"):
                 return None
             names = list(dict.fromkeys(output[:-1].split(b"\0"))) if output else []
-            if len(names) > MAX_NAMES or any(not name for name in names):
+            if len(names) > max_names or any(not name for name in names):
                 return None
             return [name.decode("utf-8", errors="replace") for name in names]
     except (OSError, ValueError, RuntimeError, TimeoutError, subprocess.TimeoutExpired):
