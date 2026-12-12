@@ -22933,6 +22933,20 @@
       "vendor": "Microsoft"
     },
     {
+      "cve": "CVE-2026-140097",
+      "due_date": "2026-12-14",
+      "id": "cisa-kev:CVE-2026-140097",
+      "product": "Vite",
+      "published": "2026-12-11",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Vite contains an improper encoding or escaping of output vulnerability that allows an unauthenticated remote attacker to inject code through crafted module identifiers. Successful exploitation can result in arbitrary cod",
+      "title": "Vite Improper Encoding or Escaping of Output Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Vite"
+    },
+    {
       "cve": "CVE-2026-142748",
       "due_date": "2026-12-12",
       "id": "cisa-kev:CVE-2026-142748",
@@ -25623,11 +25637,11 @@
       "url": "https://radar.cloudflare.com/zero-wire/linux-ipv4-tcp-use-after-free"
     },
     {
-      "id": "zero-wire:microsoft-iis-forms-authentication-bypass@2026-12-10",
-      "published": "Thu, 10 Dec 2026 00:00:00 GMT",
+      "id": "zero-wire:microsoft-iis-forms-authentication-bypass@2026-12-11",
+      "published": "Fri, 11 Dec 2026 00:00:00 GMT",
       "source": "cloudflare-zero-wire",
       "source_kind": "CURATED_NEWS_NOT_PATCH_AUTHORITY",
-      "summary": "Prioritize patching. Microsoft released an out-of-band IIS security update, and CISA added the CVE to its Known Exploited Vulnerabilities catalog. Install Microsoft's December 10, 2026 out-of-band Windows update and the ",
+      "summary": "Prioritize patching. Cloudflare released a WAF rule for CVE-2026-105519 in the Free and Managed Rulesets. Install Microsoft's December 10, 2026 out-of-band Windows update and the latest .NET Framework update on IIS serve",
       "title": "Exploited Microsoft IIS flaw bypasses access restrictions in ASP.NET Forms authentication apps",
       "url": "https://radar.cloudflare.com/zero-wire/microsoft-iis-forms-authentication-bypass"
     },
@@ -25718,5 +25732,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-11T15:40:05+00:00"
+  "updated_utc": "2026-12-12T15:02:16+00:00"
 }
