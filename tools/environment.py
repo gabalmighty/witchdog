@@ -6,6 +6,11 @@ evidence codes and a confidence value. No environment value is recorded.
 A URL grants no permission. A detected role grants no permission. Execution
 needs the explicit ``--authorized`` flag and an approved local root or host
 scope. This tool installs nothing and changes no CI configuration.
+
+Execution has two separate phases. The minimal preview classifies the local
+environment from presence-only signals. It never inspects the supplied
+target. Approved collection runs only after authorization. Collection may
+then validate the root, discover repositories and run the selected scan.
 """
 from __future__ import annotations
 
@@ -45,10 +50,40 @@ CAPABILITIES = [
         "id": "host_baseline", "name": "Host baseline",
         "tools": ["tools/witchdog.py host"],
         "roles": ["DEVELOPER", "CI_CD", "DEPLOYMENT", "PRODUCTION"],
-        "targets": ["host", "repository"],
+        "targets": ["host"],
         "permissions": ["read local operating-system metadata"],
-        "limitations": "Hints are not proof. Services and guests stay not inspected.",
-        "actions": ["Run the host baseline inside the approved scope."],
+        "limitations": ("Hints are not proof. Services and guests stay not inspected. "
+                        "A repository scan records only the disclosed limited host "
+                        "section, not a separate host scan."),
+        "actions": ["Run the host baseline only with explicit host scope."],
+    },
+    {
+        "id": "host_inventory", "name": "Expanded host inventory",
+        "tools": ["tools/witchdog.py host --host-inventory", "tools/host_inventory.py"],
+        "roles": ["DEVELOPER", "CI_CD", "DEPLOYMENT", "PRODUCTION"],
+        "targets": ["host"],
+        "permissions": ["explicit host scope", "opt-in --host-inventory flag",
+                        "read approved local host metadata"],
+        "limitations": ("Local host only. No remote queries, guest inspection or persistence. "
+                        "Live runtime evidence stays UNKNOWN."),
+        "actions": ["Run only with explicit host scope and the --host-inventory opt-in."],
+    },
+    {
+        "id": "runtime_evidence", "name": "Deployed runtime evidence",
+        "tools": [],
+        "roles": ["DEPLOYMENT", "PRODUCTION"],
+        "targets": ["host", "repository", "web_application"],
+        "permissions": ["separate approval for authenticated deployment evidence"],
+        "limitations": ("Deferred recommendation only. A generic local assessment does not "
+                        "inspect deployed artifacts, live listeners, logs or monitoring. "
+                        "Remote queries stay deferred."),
+        "actions": [
+            "Collect authenticated deployed artifact digest bound to the assessed commit "
+            "under separate approval.",
+            "Verify live listener and reachability evidence under separate approval.",
+            "Confirm monitoring and alerting coverage for the deployed service "
+            "under separate approval.",
+        ],
     },
     {
         "id": "developer_malware", "name": "Developer malware indicators",
@@ -128,7 +163,9 @@ CAPABILITIES = [
         "roles": ["DEVELOPER", "CI_CD"],
         "targets": ["pull_request", "repository"],
         "permissions": ["approved pull request refs", "separate approval to publish comments"],
-        "limitations": "Changed lines only. Not a full repository scan or merge gate.",
+        "limitations": ("Changed lines only. Not a full repository scan or merge gate. "
+                         "Workflow evidence is bounded configuration inspection, "
+                         "not execution of the workflow."),
         "actions": ["Recommend the pinned review workflow for separate approval."],
     },
     {
@@ -162,6 +199,8 @@ CAPABILITIES = [
 
 AVAILABILITY_FILES = {
     "host_baseline": ["witchdog.py"],
+    "host_inventory": ["witchdog.py", "host_inventory.py"],
+    "runtime_evidence": [],
     "developer_malware": ["witchdog.py", "developer_guard.py"],
     "source_review": ["witchdog.py", "source_config.py"],
     "git_provenance": ["git_provenance.py"],
@@ -384,9 +423,9 @@ def capability_availability(tools_dir=None):
     tools_dir = Path(tools_dir) if tools_dir else Path(__file__).resolve().parent
     result = {}
     for cap in CAPABILITIES:
-        if cap["id"] == "sentinel":
-            # PLANNED until a sentinel implementation file actually exists.
-            result[cap["id"]] = ("AVAILABLE" if (tools_dir / "sentinel.py").is_file()
+        if cap["id"] in ("sentinel", "runtime_evidence"):
+            # PLANNED until a reviewed implementation file actually exists.
+            result[cap["id"]] = ("AVAILABLE" if (tools_dir / (cap["id"] + ".py")).is_file()
                                  else "PLANNED")
             continue
         files = AVAILABILITY_FILES.get(cap["id"], [])
@@ -413,6 +452,25 @@ def select_capabilities(classification, approved_targets=(), availability=None):
             "recommended_additional_actions": list(cap["actions"]),
             "execution_status": "NOT_RUN",
         }
+        if cap["id"] == "runtime_evidence" and availability.get(cap["id"]) == "PLANNED":
+            deployment_present = bool(
+                present_roles & {"DEPLOYMENT", "PRODUCTION"}
+                or role in ("DEPLOYMENT", "PRODUCTION"))
+            if deployment_present:
+                entry.update({
+                    "selection": "NOT_SELECTED", "applicable": True,
+                    "execution_status": "RECOMMENDED_NOT_EXECUTED",
+                    "reason": ("Deferred runtime recommendation for a deployment role. "
+                               "No runtime collector exists in this checkout. "
+                               "Live remote queries stay deferred.")})
+            else:
+                entry.update({
+                    "selection": "NOT_APPLICABLE", "applicable": False,
+                    "execution_status": "NOT_APPLICABLE",
+                    "reason": ("No deployment or production signal. Deployed runtime "
+                               "evidence is not applicable to this role.")})
+            selected.append(entry)
+            continue
         if cap["id"] == "sentinel" and availability.get(cap["id"]) == "PLANNED":
             entry.update({"selection": "NOT_SELECTED", "applicable": False,
                           "reason": "Sentinel is a planned capability. No implementation exists in this checkout."})
@@ -425,8 +483,14 @@ def select_capabilities(classification, approved_targets=(), availability=None):
             continue
         role_ok = role in cap["roles"]
         mixed_ok = role == "MIXED" and bool(present_roles & set(cap["roles"]))
-        unknown_core = role == "UNKNOWN" and cap["id"] == "host_baseline"
-        if not (role_ok or mixed_ok or unknown_core):
+        # An explicitly approved repository receives its safe scoped baseline
+        # even when the workload role is unknown. Conditional recommendations
+        # such as pull request review stay not applicable.
+        unknown_repo_core = (
+            role == "UNKNOWN" and "repository" in targets
+            and cap["id"] in ("source_review", "secret_filename", "developer_malware"))
+        unknown_core = role == "UNKNOWN" and cap["id"] in ("host_baseline", "host_inventory")
+        if not (role_ok or mixed_ok or unknown_core or unknown_repo_core):
             if cap["id"] == "pr_review" and role in ("PRODUCTION", "DEPLOYMENT"):
                 reason = ("Production or deployment role has no development workflow "
                           "signal. Pull request review is not applicable.")
@@ -439,8 +503,13 @@ def select_capabilities(classification, approved_targets=(), availability=None):
             selected.append(entry)
             continue
         if not targets.intersection(cap["targets"]):
+            reason = "No approved target of this kind is in scope."
+            if cap["id"] in ("host_baseline", "host_inventory") and "repository" in targets:
+                reason = ("No separate approved host target is in scope. A repository "
+                          "scan records only the disclosed limited host section. "
+                          "Expanded host inventory needs explicit host scope.")
             entry.update({"selection": "NOT_SELECTED", "applicable": True,
-                          "reason": "No approved target of this kind is in scope.",
+                          "reason": reason,
                           "execution_status": "RECOMMENDED_NOT_EXECUTED"})
             selected.append(entry)
             continue
@@ -451,8 +520,25 @@ def select_capabilities(classification, approved_targets=(), availability=None):
                 note += (" Warning: a production signal is also present. "
                          "Corroborate the development workflow out of band "
                          "before using this recommendation.")
-        if unknown_core:
-            note = " Role unknown; host baseline only, with low confidence."
+        if unknown_repo_core:
+            note = (" Role unknown; explicitly approved repository baseline runs "
+                    "regardless of role uncertainty, with low confidence.")
+        elif unknown_core:
+            note = " Role unknown; approved host checks run with low confidence."
+        deployment_present = role in ("DEPLOYMENT", "PRODUCTION") or bool(
+            present_roles & {"DEPLOYMENT", "PRODUCTION"})
+        if deployment_present and cap["id"] in (
+                "host_inventory", "host_baseline", "source_review"):
+            for action in (
+                    "Collect authenticated deployed artifact digest bound to the "
+                    "assessed commit under separate approval.",
+                    "Confirm monitoring and alerting coverage for the deployed "
+                    "service under separate approval."):
+                if action not in entry["recommended_additional_actions"]:
+                    entry["recommended_additional_actions"].append(action)
+            entry["coverage_limitations"] += (
+                " Deployed runtime coverage stays UNKNOWN without separate "
+                "runtime evidence.")
         entry.update({"selection": "SELECTED", "applicable": True,
                       "reason": f"Role {role} matches applicable roles." + note,
                       "execution_status": "RECOMMENDED_NOT_EXECUTED"})
@@ -473,34 +559,137 @@ def _load_witchdog():
     return module
 
 
-def _pr_workflow_present(root, witchdog):
-    """True/False/None for the pinned review workflow in an approved repo."""
-    if root is None:
-        return None
-    try:
-        targets, _gaps = witchdog.resolve_feature_scope(Path(root), ["."])
-    except Exception:
-        return None
-    repos = [t["repo"] for t in targets]
-    if not repos:
-        try:
-            repos_found, _g = witchdog.discover(Path(root))
-            repos = list(repos_found)
-        except Exception:
-            return None
-    if not repos:
-        return None
-    import stat as _stat
+PR_WORKFLOW_REL = ".github/workflows/witchdog-review.yml"
+_PR_PINNED_ACTION = re.compile(r"gabalmighty/witchdog@[0-9a-fA-F]{40}\b")
+_PR_ACTION_REF = re.compile(r"witchdog@[^\s#]+")
+_PR_TOOL_REF = re.compile(r"pr_review\.py\b")
 
-    for repo in repos:
-        workflow = repo / ".github" / "workflows" / "witchdog-review.yml"
-        try:
-            info = workflow.lstat()
-        except OSError:
+
+def _workflow_evidence_text(text):
+    """Evidence codes for one bounded workflow file. Content is not recorded.
+
+    Only active configuration lines count. Comment lines never count. The
+    pin must sit on a ``uses:`` line. The trigger must sit in the ``on:``
+    block, inline or as a nested key.
+    """
+    active = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+
+    def is_uses_line(line):
+        stripped = line.lstrip()
+        if stripped.startswith("- "):
+            stripped = stripped[2:].lstrip()
+        return stripped.startswith("uses:")
+
+    uses_lines = [line for line in active if is_uses_line(line)]
+    trigger_present = False
+    in_on_block = False
+    for line in active:
+        stripped = line.strip()
+        if not line[:1].isspace():
+            if re.match(r"^[\"']?on[\"']?\s*:", stripped):
+                rest = stripped.split(":", 1)[1].strip()
+                if re.search(r"\bpull_request\b", rest):
+                    trigger_present = True
+                in_on_block = not rest
+                continue
+            in_on_block = False
+        elif in_on_block and re.search(r"\bpull_request\b", line):
+            trigger_present = True
+    codes = []
+    if trigger_present:
+        codes.append("pull_request_trigger_present")
+    pinned = any(_PR_PINNED_ACTION.search(line) for line in uses_lines)
+    if pinned:
+        codes.append("pinned_action_sha_present")
+    elif any(_PR_ACTION_REF.search(line) for line in uses_lines):
+        codes.append("witchdog_action_reference_present")
+    if any(_PR_TOOL_REF.search(line) for line in active):
+        codes.append("pr_review_tool_reference_present")
+    if re.search(r"(?m)^[ \t]*contents:[ \t]*read[ \t]*$", "\n".join(active)):
+        codes.append("contents_read_present")
+    if pinned and "pull_request_trigger_present" in codes:
+        status = "VERIFIED_PINNED"
+    elif pinned or "witchdog_action_reference_present" in codes or \
+            "pr_review_tool_reference_present" in codes:
+        status = "PRESENT_UNPINNED"
+    else:
+        status = "FILENAME_ONLY"
+    return status, codes
+
+
+def _pr_workflow_evidence(root, witchdog, features=None):
+    """Inspect approved workflow configuration after authorization.
+
+    Only the named workflow file is read, bounded, and only when it lies
+    inside the approved feature scope. Only evidence codes are returned.
+    """
+    if root is None:
+        return {"status": "NOT_INSPECTED", "evidence": [],
+                "reason_code": "no_approved_repository", "repositories_checked": 0}
+    root = Path(root)
+    scopes = []
+    try:
+        if features:
+            targets, _gaps = witchdog.resolve_feature_scope(root, list(features))
+            scopes = [(t["repo"], list(t.get("features") or [])) for t in targets]
+        else:
+            targets, _gaps = witchdog.resolve_feature_scope(root, ["."])
+            scopes = [(t["repo"], list(t.get("features") or ["."])) for t in targets]
+            if not scopes:
+                found, _gaps2 = witchdog.discover(root)
+                scopes = [(repo, ["."]) for repo in found]
+            if not scopes:
+                parent, feature = witchdog.resolve_parent_repo(root)
+                if parent is not None:
+                    scopes = [(parent, [feature] if feature else ["."])]
+    except Exception:
+        return {"status": "NOT_INSPECTED", "evidence": [],
+                "reason_code": "repository_unavailable", "repositories_checked": 0}
+    if not scopes:
+        return {"status": "NOT_INSPECTED", "evidence": [],
+                "reason_code": "no_approved_repository", "repositories_checked": 0}
+    results = []
+    all_codes = []
+    outside_feature_scope = False
+    checked = 0
+    for repo, prefixes in scopes:
+        in_scope = any(
+            prefix in (".", "") or PR_WORKFLOW_REL == prefix
+            or PR_WORKFLOW_REL.startswith(prefix.rstrip("/") + "/")
+            for prefix in prefixes)
+        if not in_scope:
+            # Feature-scoped metadata stays out of scope. No widening.
+            outside_feature_scope = True
             continue
-        if _stat.S_ISREG(info.st_mode) and not _stat.S_ISLNK(info.st_mode):
-            return True
-    return False
+        checked += 1
+        workflow = Path(repo).joinpath(*PR_WORKFLOW_REL.split("/"))
+        try:
+            raw = witchdog.BOUNDARY.repo_file(repo, PR_WORKFLOW_REL, 65536)
+        except FileNotFoundError:
+            results.append("MISSING")
+            continue
+        except Exception:
+            results.append("NOT_INSPECTED")
+            continue
+        status, codes = _workflow_evidence_text(raw.decode("utf-8", errors="replace"))
+        results.append(status)
+        all_codes.extend(codes)
+    if "VERIFIED_PINNED" in results:
+        status = "VERIFIED_PINNED"
+    elif "PRESENT_UNPINNED" in results:
+        status = "PRESENT_UNPINNED"
+    elif "FILENAME_ONLY" in results:
+        status = "FILENAME_ONLY"
+    elif results and all(result == "MISSING" for result in results):
+        status = "MISSING"
+    elif outside_feature_scope and checked == 0:
+        status = "NOT_INSPECTED_OUTSIDE_FEATURE_SCOPE"
+    elif "MISSING" in results:
+        status = "MISSING"
+    else:
+        status = "NOT_INSPECTED"
+    return {"status": status, "evidence": sorted(set(all_codes)),
+            "repositories_checked": checked}
 
 
 def _scan_summary(scan_dir: Path):
@@ -516,17 +705,38 @@ def _scan_summary(scan_dir: Path):
     if not isinstance(doc, dict):
         return {}
     repos = doc.get("repos") if isinstance(doc.get("repos"), list) else []
+    host_doc = doc.get("host") if isinstance(doc.get("host"), dict) else {}
+    inventory = host_doc.get("inventory") if isinstance(host_doc.get("inventory"), dict) else {}
     return {
         "scan_status": doc.get("status", "UNKNOWN"),
         "repositories_scanned": len(repos),
         "kev_correlation": doc.get("kev_correlation", "NOT_INSPECTED"),
         "dependency_report": doc.get("dependency_report", "UNKNOWN"),
+        "host_present": bool(host_doc),
+        "inventory_status": inventory.get("status", "NOT_INSPECTED"),
     }
 
 
+EXECUTABLE_IDS = frozenset({
+    "source_review", "developer_malware", "secret_filename", "source_sast",
+    "git_provenance", "dependency_match", "intelligence_correlation",
+    "host_baseline", "host_inventory",
+})
+REPOSITORY_SCAN_IDS = frozenset({
+    "source_review", "developer_malware", "secret_filename", "source_sast",
+    "git_provenance", "dependency_match", "intelligence_correlation",
+})
+
+
 def run_execution(selected, *, root, output_dir, features=None, dependency_db=None,
-                  git_provenance=False, max_repos=25, witchdog=None):
+                  git_provenance=False, max_repos=25, witchdog=None,
+                  include_inventory=False, approved_targets=()):
     """Run selected read-only checks. Called only after explicit authorization.
+
+    A repository scan runs only for an approved repository target with a
+    supplied root. A host scan runs only for an explicit host target.
+    Neither target kind ever substitutes for the other. Expanded inventory
+    runs only with explicit host scope and the inventory opt-in.
 
     EXECUTED is claimed only for the scan kind that actually ran, and only
     without gaps. Gapped runs are EXECUTED_WITH_GAPS. Failed or unrun
@@ -534,39 +744,63 @@ def run_execution(selected, *, root, output_dir, features=None, dependency_db=No
     """
     witchdog = witchdog or _load_witchdog()
     by_id = {entry["id"]: entry for entry in selected}
-    scan_ids = {"source_review", "developer_malware", "secret_filename",
-                "source_sast", "git_provenance", "dependency_match",
-                "intelligence_correlation"}
+    scan_ids = REPOSITORY_SCAN_IDS
     scan_dir = Path(output_dir) / "scan"
-    want_repo = root is not None and any(
-        by_id.get(i, {}).get("selection") == "SELECTED" for i in scan_ids)
-    want_host = by_id.get("host_baseline", {}).get("selection") == "SELECTED"
+    approved = set(approved_targets or ())
+    if not approved:
+        # Legacy direct callers: a root means repository scope, no root
+        # means host scope. The CLI always passes explicit targets.
+        approved = {"repository"} if root is not None else {"host"}
+    host_selected = any(
+        by_id.get(i, {}).get("selection") == "SELECTED"
+        for i in ("host_baseline", "host_inventory"))
+    inventory_selected = by_id.get("host_inventory", {}).get("selection") == "SELECTED"
+    effective_inventory = bool(
+        include_inventory and "host" in approved and inventory_selected)
+    want_repo = (
+        root is not None and "repository" in approved and any(
+            by_id.get(i, {}).get("selection") == "SELECTED" for i in scan_ids))
+    want_host = (
+        "host" in approved and host_selected and not want_repo)
     ran_kind = None
     scan_error = None
     scan_exit_code = None
     summary = {}
+    gaps = []
+    if "repository" in approved and root is None and any(
+            e.get("selection") == "SELECTED" and e["id"] in scan_ids for e in selected):
+        gaps.append("No approved repository root was supplied for the requested "
+                    "repository target.")
     try:
         if want_repo:
             scan_exit_code = witchdog.scan(
                 Path(root), scan_dir, max_repos,
                 database=Path(dependency_db) if dependency_db else None,
+                include_inventory=effective_inventory,
                 source_sast=by_id.get("source_sast", {}).get("selection") == "SELECTED",
                 include_git_provenance=bool(git_provenance) and
                 by_id.get("git_provenance", {}).get("selection") == "SELECTED",
                 features=list(features or []) or None)
             ran_kind = "repository"
         elif want_host:
-            scan_exit_code = witchdog.scan(None, scan_dir, 1)
+            scan_exit_code = witchdog.scan(
+                None, scan_dir, 1, include_inventory=effective_inventory)
             ran_kind = "host"
     except Exception as exc:  # recorded, never hidden behind a pass
         scan_error = type(exc).__name__
+        gaps.append("Requested scan execution failed.")
     if ran_kind is not None:
         summary = _scan_summary(scan_dir)
     clean = (scan_error is None and scan_exit_code == 0
              and summary.get("scan_status") == "COLLECTED")
     if ran_kind == "repository" and not summary.get("repositories_scanned"):
         clean = False
+    if ran_kind is not None and not summary.get("host_present"):
+        clean = False
     executed = "EXECUTED" if clean else "EXECUTED_WITH_GAPS"
+    executed_ids = []
+    held_ids = []
+    recommended_ids = []
     for entry in selected:
         cid = entry["id"]
         if entry["selection"] != "SELECTED":
@@ -575,30 +809,65 @@ def run_execution(selected, *, root, output_dir, features=None, dependency_db=No
             if cid == "git_provenance" and not git_provenance:
                 entry["execution_status"] = "RECOMMENDED_NOT_EXECUTED"
                 entry["reason"] += " Git provenance needs its explicit opt-in flag."
+                recommended_ids.append(cid)
             elif cid == "dependency_match" and not dependency_db:
                 entry["execution_status"] = "RECOMMENDED_NOT_EXECUTED"
                 entry["reason"] += " No reviewed local snapshot path was supplied."
+                recommended_ids.append(cid)
             elif cid == "intelligence_correlation" and (
                     not dependency_db
                     or summary.get("kev_correlation") in (None, "NOT_INSPECTED")):
                 entry["execution_status"] = "EXECUTED_WITH_GAPS"
                 entry["reason"] += (" No KEV correlation evidence was produced; "
                                     "offline dependency comparison alone ran.")
+                executed_ids.append(cid)
             else:
                 entry["execution_status"] = executed
-        elif ran_kind == "repository" and cid == "host_baseline":
-            entry["execution_status"] = executed
-        elif ran_kind == "host" and cid == "host_baseline":
-            entry["execution_status"] = executed
+                executed_ids.append(cid)
+        elif cid == "host_inventory" and entry["selection"] == "SELECTED":
+            if ran_kind is not None and effective_inventory:
+                if summary.get("inventory_status") == "OBSERVED" and clean:
+                    entry["execution_status"] = "EXECUTED"
+                else:
+                    entry["execution_status"] = "EXECUTED_WITH_GAPS"
+                executed_ids.append(cid)
+            elif ran_kind is not None:
+                entry["execution_status"] = "RECOMMENDED_NOT_EXECUTED"
+                entry["reason"] += (" Expanded inventory needs explicit host scope "
+                                    "and the --host-inventory opt-in.")
+                recommended_ids.append(cid)
+            else:
+                entry["execution_status"] = "HELD"
+                held_ids.append(cid)
+                if scan_error:
+                    entry["reason"] += f" Scan execution failed ({scan_error})."
+        elif ran_kind in ("repository", "host") and cid == "host_baseline":
+            # A repository scan records the disclosed limited host section.
+            # It ran only when the scan result actually contains it.
+            if summary.get("host_present"):
+                entry["execution_status"] = executed
+                executed_ids.append(cid)
+            else:
+                entry["execution_status"] = "EXECUTED_WITH_GAPS"
+                executed_ids.append(cid)
         elif ran_kind == "host" and cid in scan_ids:
             entry["execution_status"] = "HELD"
             entry["reason"] += " Only a host scan ran; no repository was in scope."
-        elif cid in scan_ids or cid == "host_baseline":
+            held_ids.append(cid)
+        elif cid in scan_ids or cid in ("host_baseline", "host_inventory"):
             entry["execution_status"] = "HELD"
+            held_ids.append(cid)
             if scan_error:
                 entry["reason"] += f" Scan execution failed ({scan_error})."
+            elif cid in scan_ids and root is None and "repository" in approved:
+                entry["reason"] += " No approved repository root was supplied."
+            elif cid in scan_ids:
+                entry["reason"] += " No repository scan ran for this selection."
         else:
             entry["execution_status"] = "RECOMMENDED_NOT_EXECUTED"
+            recommended_ids.append(cid)
+    if ran_kind is None and not gaps:
+        gaps.append("No requested executable check ran.")
     return {
         "ran_scan": ran_kind is not None,
         "scan_kind": ran_kind,
@@ -606,7 +875,14 @@ def run_execution(selected, *, root, output_dir, features=None, dependency_db=No
         "scan_exit_code": scan_exit_code,
         "scan_status": summary.get("scan_status", "UNKNOWN"),
         "repositories_scanned": summary.get("repositories_scanned", 0),
+        "inventory_status": summary.get("inventory_status", "NOT_INSPECTED"),
+        "include_inventory": effective_inventory,
         "scan_dir": "scan" if ran_kind is not None else None,
+        "approved_targets": sorted(approved),
+        "executed_ids": executed_ids,
+        "held_ids": held_ids,
+        "recommended_ids": recommended_ids,
+        "gaps": gaps,
     }
 
 
@@ -632,12 +908,25 @@ def report_md(doc):
         "Role evidence: `" + ", ".join(role["evidence"] or ["none recorded"]) + "`.",
         "Status: **" + doc["status"] + "**. Execution: " + doc["execution"] + ".",
         ""])
+    for gap in (doc.get("execution_result") or {}).get("gaps") or []:
+        lines.append("- Execution gap: " + gap)
+    if lines and lines[-1].startswith("- Execution gap:"):
+        lines.append("")
+    workflow_evidence = doc.get("pr_workflow_evidence") or {}
+    if workflow_evidence:
+        lines.append("Pull request workflow evidence: **" +
+                     workflow_evidence.get("status", "NOT_INSPECTED") + "** (`" +
+                     ", ".join(workflow_evidence.get("evidence") or ["none recorded"]) +
+                     "`).")
+        lines.append("")
     for entry in doc["capabilities"]:
         lines.append(
             "- **" + entry["id"] + "**: " + entry["selection"] + " / " +
             entry["execution_status"] + " (" + entry["implementation_status"] + "). " +
             entry["reason"])
         lines.append("  - Limit: " + entry["coverage_limitations"])
+        for action in entry.get("recommended_additional_actions") or []:
+            lines.append("  - Recommend: " + action)
     lines.extend(["", "A detected role grants no permission. Installations, CI changes,",
                   "enrollment and remote tests always need separate approval.", ""])
     return "\n".join(lines)
@@ -651,6 +940,32 @@ def _parse_signal(text):
     if value.strip().casefold() not in ("true", "false", "1", "0", "yes", "no"):
         raise argparse.ArgumentTypeError("signal value must be true or false")
     return key, value.strip().casefold() in ("true", "1", "yes")
+
+
+PR_WORKFLOW_ACTIONS = {
+    "VERIFIED_PINNED": [
+        "Verified pinned pull request review workflow configuration in the "
+        "approved repository. Publication still needs separate approval."],
+    "PRESENT_UNPINNED": [
+        "Pull request review workflow reference is present but is not verified "
+        "as pinned to a full commit SHA. Recommend the pinned review workflow "
+        "for separate approval; never install it automatically."],
+    "FILENAME_ONLY": [
+        "A file with the review workflow filename is present, but verified "
+        "pull request review configuration was not found in it. Treat the "
+        "filename as a hint only. Recommend the pinned review workflow for "
+        "separate approval."],
+    "MISSING": [
+        "Verified pinned pull request review workflow configuration was not "
+        "found in the approved repository. Recommend it for separate approval; "
+        "never install it automatically."],
+    "NOT_INSPECTED_OUTSIDE_FEATURE_SCOPE": [
+        "Pull request review workflow evidence lies outside the approved "
+        "feature scope and was not inspected. No scope was widened."],
+    "NOT_INSPECTED": [
+        "Pull request review workflow configuration was not inspected. "
+        "Recommend verification under separate approval."],
+}
 
 
 def main(argv=None):
@@ -673,6 +988,8 @@ def main(argv=None):
                         help="Reviewed local advisory snapshot for dependency matching")
     parser.add_argument("--git-provenance", action="store_true",
                         help="Include offline Git provenance in an authorized scan")
+    parser.add_argument("--host-inventory", action="store_true",
+                        help="Opt in to expanded host inventory; needs --target host")
     parser.add_argument("--max-repos", type=int, default=25)
     args = parser.parse_args(argv)
     if not 1 <= args.max_repos <= 250:
@@ -680,28 +997,28 @@ def main(argv=None):
 
     targets = set(args.target)
     if args.root is not None:
-        # A root approves a repository target. Host approval stays explicit
-        # via --target host. The scan host section still records host facts.
+        # A root approves a repository target only. Host approval, and
+        # expanded host inventory, always stay explicit.
         targets.add("repository")
     if not targets:
         targets.add("host")
+
+    # Phase 1: minimal local preview. This classifies the executing
+    # environment from presence-only signals and operator hints. It never
+    # enumerates, reads or inspects the supplied root, features or target
+    # worktree. Target collection is a separate, later phase.
     operator_hints = dict(args.signal)
     signals = live_signals(operator_hints=operator_hints)
     doc = assess(signals, approved_targets=sorted(targets))
-    witchdog = _load_witchdog()
-    workflow = _pr_workflow_present(args.root, witchdog) if args.root else None
-    for entry in doc["capabilities"]:
-        if entry["id"] == "pr_review" and entry["selection"] == "SELECTED":
-            if workflow is False:
-                entry["recommended_additional_actions"] = [
-                    "Pinned review workflow is not present in the approved repository. "
-                    "Recommend it for separate approval; never install it automatically."]
-            elif workflow is True:
-                entry["recommended_additional_actions"] = [
-                    "Pinned review workflow is present. Publication still needs separate approval."]
-
+    doc["minimal_preview"] = "local_environment_only_no_supplied_target_inspection"
+    doc["approved_collection"] = (
+        "authorized_read_only" if args.authorized else "not_run_without_authorization")
+    doc["schema_version"] = 1
+    doc["version"] = VERSION
+    doc["approved_targets"] = sorted(targets)
+    doc["features"] = list(args.feature)
     if args.authorized:
-        doc["status"] = "ASSESSED"
+        doc["status"] = "HELD"
         doc["execution"] = "AUTHORIZED_READ_ONLY"
     else:
         doc["status"] = "HELD"
@@ -709,63 +1026,103 @@ def main(argv=None):
         for entry in doc["capabilities"]:
             if entry["selection"] == "SELECTED":
                 entry["execution_status"] = "HELD_NO_AUTHORIZATION"
-    doc["schema_version"] = 1
-    doc["version"] = VERSION
-    doc["approved_targets"] = sorted(targets)
-    doc["features"] = list(args.feature)
 
-    # Resolve output protection before creating the report folder.
-    # Any failure here is a HOLD. Output creation never fails open.
+    witchdog = _load_witchdog()
     boundary = witchdog.BOUNDARY
-    execution = {"ran_scan": False, "scan_error": None, "scan_dir": None}
+    execution = {"ran_scan": False, "scan_error": None, "scan_dir": None,
+                 "gaps": [], "held_ids": [], "executed_ids": []}
     try:
+        # Output path safety inspects only output ancestors. It runs before
+        # any approved target discovery, in both authorized and held runs.
+        boundary.require_output_outside_worktrees(boundary.local_path(Path(args.output)))
         forbidden = []
-        own_checkout = Path(__file__).resolve().parents[1]
-        output_abs = boundary.local_path(Path(args.output))
-        if args.root is not None:
-            root_path = boundary.local_path(Path(args.root))
-            boundary.require_directory(root_path)
-            if args.feature:
-                records, _ = witchdog.resolve_feature_scope(root_path, args.feature)
-                forbidden = [r["repo"] for r in records]
-                if not records:
-                    found, _ = witchdog.discover(root_path)
-                    forbidden.extend(found)
-                parent, _f = witchdog.resolve_parent_repo(root_path)
-                if parent is not None:
-                    forbidden.append(parent)
-            else:
-                found, _ = witchdog.discover(root_path)
-                forbidden = list(found)
-                if not found:
-                    parent, _f = witchdog.resolve_parent_repo(root_path)
-                    if parent is not None:
-                        forbidden = [parent]
-        # Refuse output inside any Git worktree. The trusted checkout's own
-        # ignored .witchdog folder is the one documented exception.
-        for ancestor in (output_abs, *output_abs.parents):
-            if witchdog._git_marker(ancestor):
-                allowed_trusted = (
-                    os.path.normcase(os.path.realpath(ancestor))
-                    == os.path.normcase(os.path.realpath(own_checkout))
-                    and output_abs.is_relative_to(own_checkout / ".witchdog"))
-                if not allowed_trusted:
-                    raise ValueError("Output folder is inside a Git worktree")
-                break
+        effective_root = None
+        root_gap = None
+        discovery_gap = None
+        if args.authorized:
+            # Phase 2: approved target collection. This is the first point
+            # at which the supplied root may be validated or enumerated.
+            if "repository" in targets:
+                if args.root is None:
+                    root_gap = ("No approved repository root was supplied for "
+                                "the requested repository target.")
+                else:
+                    try:
+                        root_path = boundary.local_path(Path(args.root))
+                        boundary.require_directory(root_path)
+                    except (OSError, ValueError):
+                        root_gap = ("Approved repository root is missing, linked "
+                                    "or not a directory; repository checks did not run.")
+                    else:
+                        effective_root = root_path
+                        try:
+                            if args.feature:
+                                records, _ = witchdog.resolve_feature_scope(
+                                    root_path, args.feature)
+                                forbidden = [r["repo"] for r in records]
+                                if not records:
+                                    found, _ = witchdog.discover(root_path)
+                                    forbidden.extend(found)
+                                parent, _f = witchdog.resolve_parent_repo(root_path)
+                                if parent is not None:
+                                    forbidden.append(parent)
+                            else:
+                                found, _ = witchdog.discover(root_path)
+                                forbidden = list(found)
+                                if not found:
+                                    parent, _f = witchdog.resolve_parent_repo(root_path)
+                                    if parent is not None:
+                                        forbidden = [parent]
+                        except (OSError, ValueError):
+                            # Output ancestors were already checked. The scan
+                            # itself records any discovery outcome as a gap.
+                            forbidden = []
+                            discovery_gap = (
+                                "Approved repository discovery was unavailable "
+                                "before output creation.")
+            if effective_root is not None:
+                for entry in doc["capabilities"]:
+                    if entry["id"] == "pr_review" and entry["selection"] == "SELECTED":
+                        evidence = _pr_workflow_evidence(
+                            effective_root, witchdog, features=args.feature)
+                        doc["pr_workflow_evidence"] = evidence
+                        entry["recommended_additional_actions"] = list(
+                            PR_WORKFLOW_ACTIONS.get(
+                                evidence["status"], PR_WORKFLOW_ACTIONS["NOT_INSPECTED"]))
+                        entry["reason"] += (
+                            " Workflow evidence: " + evidence["status"] + ".")
+                        break
         output, output_info = boundary.new_output(args.output, forbidden)
         if args.authorized:
             execution = run_execution(
-                doc["capabilities"], root=args.root, output_dir=output,
+                doc["capabilities"], root=effective_root, output_dir=output,
                 features=args.feature, dependency_db=args.dependency_db,
                 git_provenance=args.git_provenance, max_repos=args.max_repos,
-                witchdog=witchdog)
+                witchdog=witchdog, include_inventory=args.host_inventory,
+                approved_targets=sorted(targets))
+            extra_gaps = [gap for gap in (root_gap, discovery_gap) if gap]
+            if extra_gaps:
+                execution["gaps"] = extra_gaps + [
+                    gap for gap in execution.get("gaps", []) if gap not in extra_gaps]
             doc["execution_result"] = execution
-            if execution["scan_error"]:
+            if execution["scan_error"] or not execution["ran_scan"]:
                 doc["status"] = "HELD"
-            elif execution["ran_scan"] and (
-                    execution["scan_exit_code"] != 0
-                    or execution["scan_status"] != "COLLECTED"):
+            elif (execution["scan_exit_code"] != 0
+                    or execution["scan_status"] != "COLLECTED"
+                    or execution.get("held_ids")):
                 doc["status"] = "PARTIAL"
+            else:
+                doc["status"] = "ASSESSED"
+        else:
+            execution = {
+                "ran_scan": False, "scan_error": None, "scan_dir": None,
+                "scan_status": "NOT_RUN", "held_ids": [
+                    e["id"] for e in doc["capabilities"]
+                    if e["selection"] == "SELECTED" and e["id"] in EXECUTABLE_IDS],
+                "executed_ids": [], "recommended_ids": [],
+                "gaps": ["No authorization was supplied; no target collection ran."],
+            }
+            doc["execution_result"] = execution
         boundary.write_new(output, output_info, "environment-report.md", report_md(doc))
         boundary.write_new(output, output_info, "environment.json",
                            json.dumps(doc, indent=2, sort_keys=True) + "\n")
@@ -781,6 +1138,8 @@ def main(argv=None):
         "machine_type": doc["classification"]["machine"]["type"],
         "workload_role": doc["classification"]["workload_role"]["role"],
         "selected": selected_ids,
+        "executed": list(execution.get("executed_ids") or []),
+        "held": list(execution.get("held_ids") or []),
         "executed_scan": bool(execution.get("ran_scan")),
         "scan_status": execution.get("scan_status", "NOT_RUN"),
         "authority_granted": False,

@@ -1,12 +1,15 @@
 """WDG-INV-02 qualification: environment, capabilities, budgets, features."""
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
@@ -409,11 +412,13 @@ class ReviewRegressionTests(unittest.TestCase):
             code = environment.main([
                 "--output", str(out), "--authorized", "--target", "repository",
                 "--signal", "developer_workflow=true"])
-            self.assertIn(code, (0, 2))
+            self.assertEqual(2, code)
             doc = json.loads((out / "environment.json").read_text(encoding="utf-8"))
+            self.assertEqual("HELD", doc["status"])
+            self.assertFalse((out / "scan").exists())
             self.assertEqual("HELD", by_id(doc["capabilities"], "source_review")["execution_status"])
-            self.assertIn(by_id(doc["capabilities"], "host_baseline")["execution_status"],
-                          ("EXECUTED", "EXECUTED_WITH_GAPS"))
+            self.assertEqual("NOT_SELECTED",
+                             by_id(doc["capabilities"], "host_baseline")["selection"])
 
     def test_windows_feature_case_and_backslash(self):
         if sys.platform != "win32":
@@ -423,6 +428,287 @@ class ReviewRegressionTests(unittest.TestCase):
             repo = self._repo(root, {"apps/web/app.py": "x = 1\n"})
             result = witchdog.inspect(repo, root, feature_paths=["Apps\\Web"])
             self.assertGreater(result["feature_tracked_count"], 0)
+
+
+@unittest.skipUnless(shutil.which("git"), "git required")
+class Inv02RRegressionTests(unittest.TestCase):
+    def _repo(self, root, files):
+        repo = root / "repo"
+        repo.mkdir(parents=True, exist_ok=True)
+        for rel, text in files.items():
+            path = repo / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True, capture_output=True)
+        return repo
+
+    def _unknown_env(self):
+        hints = (set(environment.CI_ENV) | set(environment.DEVELOPER_ENV)
+                 | set(environment.PRODUCTION_ENV)
+                 | {"CI", "WITCHDOG_WORKLOAD", "KUBERNETES_SERVICE_HOST",
+                    "WSL_DISTRO_NAME", "INVOCATION_ID", "JOURNAL_STREAM"})
+        return {key: value for key, value in os.environ.items() if key not in hints}
+
+    def _clean_env_patch(self):
+        return mock.patch.dict(os.environ, self._unknown_env(), clear=True)
+
+    def test_unauthorized_run_never_discovers_reads_or_scans_target(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            repo = self._repo(root, {"app.py": "x = 1\n"})
+            out = root / "env-out"
+            with mock.patch.object(environment, "_load_witchdog", return_value=witchdog), \
+                    mock.patch.object(witchdog, "discover",
+                                      wraps=witchdog.discover) as discover, \
+                    mock.patch.object(
+                        witchdog, "resolve_feature_scope",
+                        wraps=witchdog.resolve_feature_scope) as resolve, \
+                    mock.patch.object(
+                        witchdog, "resolve_parent_repo",
+                        wraps=witchdog.resolve_parent_repo) as parent, \
+                    mock.patch.object(witchdog, "scan",
+                                      wraps=witchdog.scan) as scan, \
+                    mock.patch.object(
+                        environment, "_pr_workflow_evidence",
+                        wraps=environment._pr_workflow_evidence) as workflow:
+                code = environment.main([
+                    "--output", str(out), "--root", str(repo),
+                    "--signal", "developer_workflow=true"])
+            self.assertEqual(2, code)
+            discover.assert_not_called()
+            resolve.assert_not_called()
+            parent.assert_not_called()
+            scan.assert_not_called()
+            workflow.assert_not_called()
+            self.assertFalse((out / "scan").exists())
+            doc = json.loads((out / "environment.json").read_text(encoding="utf-8"))
+            self.assertEqual("HELD", doc["status"])
+            self.assertEqual("local_environment_only_no_supplied_target_inspection",
+                             doc["minimal_preview"])
+            self.assertFalse(doc["execution_result"]["ran_scan"])
+
+    def test_unknown_role_approved_repository_runs_baseline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            repo = self._repo(root, {"app.py": "x = 1\n"})
+            out = root / "env-out"
+            with self._clean_env_patch():
+                code = environment.main([
+                    "--output", str(out), "--root", str(repo), "--authorized"])
+            self.assertEqual(0, code)
+            doc = json.loads((out / "environment.json").read_text(encoding="utf-8"))
+            self.assertEqual("UNKNOWN", doc["classification"]["workload_role"]["role"])
+            self.assertEqual("ASSESSED", doc["status"])
+            self.assertTrue((out / "scan" / "scan.json").is_file())
+            for cid in ("source_review", "secret_filename", "developer_malware"):
+                self.assertEqual("EXECUTED",
+                                 by_id(doc["capabilities"], cid)["execution_status"], cid)
+            self.assertEqual("NOT_APPLICABLE",
+                             by_id(doc["capabilities"], "pr_review")["selection"])
+            self.assertEqual("NOT_SELECTED",
+                             by_id(doc["capabilities"], "host_baseline")["selection"])
+            self.assertEqual("NOT_SELECTED",
+                             by_id(doc["capabilities"], "host_inventory")["selection"])
+
+    def test_repository_without_valid_root_is_held_without_host_substitution(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            missing = root / "no-such-root"
+            out = root / "env-out"
+            with mock.patch.object(environment, "_load_witchdog", return_value=witchdog), \
+                    mock.patch.object(witchdog, "scan",
+                                      wraps=witchdog.scan) as scan:
+                code = environment.main([
+                    "--output", str(out), "--root", str(missing), "--authorized",
+                    "--signal", "developer_workflow=true"])
+            self.assertEqual(2, code)
+            scan.assert_not_called()
+            doc = json.loads((out / "environment.json").read_text(encoding="utf-8"))
+            self.assertEqual("HELD", doc["status"])
+            self.assertFalse((out / "scan").exists())
+            self.assertFalse(doc["execution_result"]["ran_scan"])
+            self.assertEqual("HELD",
+                             by_id(doc["capabilities"], "source_review")["execution_status"])
+            self.assertTrue(any("root" in gap or "repository" in gap
+                                for gap in doc["execution_result"]["gaps"]))
+
+    def test_no_executable_capability_selected_is_held(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "env-out"
+            code = environment.main([
+                "--output", str(out), "--authorized", "--target", "web_application",
+                "--signal", "developer_workflow=true"])
+            self.assertEqual(2, code)
+            doc = json.loads((out / "environment.json").read_text(encoding="utf-8"))
+            self.assertEqual("HELD", doc["status"])
+            self.assertFalse((out / "scan").exists())
+            self.assertFalse(doc["execution_result"]["ran_scan"])
+            self.assertIn("No requested executable check ran.",
+                          doc["execution_result"]["gaps"])
+            self.assertEqual("RECOMMENDED_NOT_EXECUTED",
+                             by_id(doc["capabilities"], "web_baseline")["execution_status"])
+
+    def test_production_vm_host_inventory_selection_and_stub_execution(self):
+        doc = select({"APP_ENV": "production"}, {"machine_vm": True}, targets=("host",))
+        self.assertEqual("VM", doc["classification"]["machine"]["type"])
+        self.assertEqual("PRODUCTION", doc["classification"]["workload_role"]["role"])
+        self.assertEqual("SELECTED", by_id(doc["capabilities"], "host_inventory")["selection"])
+        self.assertEqual("NOT_APPLICABLE", by_id(doc["capabilities"], "pr_review")["selection"])
+        runtime = by_id(doc["capabilities"], "runtime_evidence")
+        self.assertEqual("PLANNED", runtime["implementation_status"])
+        self.assertTrue(runtime["applicable"])
+        self.assertEqual("RECOMMENDED_NOT_EXECUTED", runtime["execution_status"])
+        inventory_actions = " ".join(
+            by_id(doc["capabilities"], "host_inventory")["recommended_additional_actions"])
+        self.assertIn("monitoring and alerting", inventory_actions)
+        calls = []
+
+        def fake_scan(scan_root, scan_output, max_repos, **kwargs):
+            calls.append((scan_root, max_repos, kwargs))
+            target = Path(scan_output)
+            target.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "status": "COLLECTED", "repos": [],
+                "host": {"inventory": {"status": "OBSERVED"}
+                         if kwargs.get("include_inventory") else {}},
+            }
+            (target / "scan.json").write_text(json.dumps(payload), encoding="utf-8")
+            return 0
+
+        with tempfile.TemporaryDirectory() as folder:
+            result = environment.run_execution(
+                doc["capabilities"], root=None, output_dir=Path(folder) / "out",
+                witchdog=SimpleNamespace(scan=fake_scan), include_inventory=True,
+                approved_targets=("host",))
+            self.assertEqual([(None, 1, {"include_inventory": True})], calls)
+            self.assertTrue(result["ran_scan"])
+            self.assertEqual("EXECUTED",
+                             by_id(doc["capabilities"], "host_inventory")["execution_status"])
+            self.assertEqual("EXECUTED",
+                             by_id(doc["capabilities"], "host_baseline")["execution_status"])
+
+    def test_repository_only_run_never_passes_host_inventory_to_scan(self):
+        doc = select({"APP_ENV": "production"}, {"machine_vm": True},
+                     targets=("repository",))
+        self.assertEqual("NOT_SELECTED",
+                         by_id(doc["capabilities"], "host_inventory")["selection"])
+        calls = []
+
+        def fake_scan(scan_root, scan_output, max_repos, **kwargs):
+            calls.append(kwargs)
+            target = Path(scan_output)
+            target.mkdir(parents=True, exist_ok=True)
+            payload = {"status": "COLLECTED", "repos": [{}], "host": {}}
+            (target / "scan.json").write_text(json.dumps(payload), encoding="utf-8")
+            return 0
+
+        with tempfile.TemporaryDirectory() as folder:
+            environment.run_execution(
+                doc["capabilities"], root=Path(folder) / "approved",
+                output_dir=Path(folder) / "out",
+                witchdog=SimpleNamespace(scan=fake_scan), include_inventory=True,
+                approved_targets=("repository",))
+            self.assertEqual(1, len(calls))
+            self.assertFalse(calls[0]["include_inventory"])
+
+    def test_production_host_inventory_integration_wires_existing_collector(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "env-out"
+            code = environment.main([
+                "--output", str(out), "--authorized", "--target", "host",
+                "--host-inventory", "--signal", "production=true",
+                "--signal", "machine_vm=true"])
+            self.assertIn(code, (0, 2))
+            doc = json.loads((out / "environment.json").read_text(encoding="utf-8"))
+            scan_doc = json.loads((out / "scan" / "scan.json").read_text(encoding="utf-8"))
+            self.assertIn("inventory", scan_doc["host"])
+            self.assertEqual("host", doc["execution_result"]["scan_kind"])
+            self.assertIn(by_id(doc["capabilities"], "host_inventory")["execution_status"],
+                          ("EXECUTED", "EXECUTED_WITH_GAPS"))
+            self.assertEqual("ASSESSED" if code == 0 else "PARTIAL", doc["status"])
+
+    def test_pr_workflow_evidence_verifies_configuration_not_filename(self):
+        pinned = (ROOT / "examples" / "witchdog-github-review.yml").read_text(
+            encoding="utf-8")
+        unpinned = (
+            "name: Witch Dog PR Security Review\n"
+            "on:\n  pull_request:\npermissions:\n  contents: read\n"
+            "jobs:\n  review:\n    runs-on: ubuntu-latest\n    steps:\n"
+            "      - uses: gabalmighty/witchdog@main\n"
+            "        with:\n          publish-comment: 'false'\n")
+        misleading = (
+            "name: Other\non:\n  push:\njobs:\n  x:\n"
+            "    runs-on: ubuntu-latest\n    steps:\n"
+            "      - run: echo misleading-fixture-marker\n")
+        commented = (
+            "# on:\n#   pull_request:\n"
+            "# uses: gabalmighty/witchdog@f4dff91185e3e04eb79c693769e5f20f13bcf2f6\n"
+            "name: Other\non:\n  push:\njobs:\n  x:\n"
+            "    runs-on: ubuntu-latest\n    steps:\n"
+            "      - run: echo gabalmighty/witchdog@f4dff91185e3e04eb79c693769e5f20f13bcf2f6\n")
+        cases = [
+            ("pinned", pinned, "VERIFIED_PINNED", "Verified pinned"),
+            ("unpinned", unpinned, "PRESENT_UNPINNED", "not verified as pinned"),
+            ("misleading", misleading, "FILENAME_ONLY", "filename as a hint only"),
+            ("commented", commented, "FILENAME_ONLY", "filename as a hint only"),
+            ("missing", None, "MISSING", "was not found"),
+        ]
+        for label, workflow_text, status, phrase in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                files = {"app.py": "x = 1\n"}
+                if workflow_text is not None:
+                    files[".github/workflows/witchdog-review.yml"] = workflow_text
+                repo = self._repo(root, files)
+                out = root / "env-out"
+                code = environment.main([
+                    "--output", str(out), "--root", str(repo), "--authorized",
+                    "--signal", "developer_workflow=true"])
+                self.assertEqual(0, code)
+                doc = json.loads((out / "environment.json").read_text(encoding="utf-8"))
+                self.assertEqual(status, doc["pr_workflow_evidence"]["status"])
+                actions = " ".join(
+                    by_id(doc["capabilities"], "pr_review")[
+                        "recommended_additional_actions"])
+                self.assertIn(phrase, actions)
+                blob = (out / "environment.json").read_text(encoding="utf-8")
+                self.assertNotIn("misleading-fixture-marker", blob)
+                self.assertNotIn("f4dff91185e3e04eb79c693769e5f20f13bcf2f6", blob)
+
+    def test_feature_scoped_execution_and_workflow_scope(self):
+        pinned = (ROOT / "examples" / "witchdog-github-review.yml").read_text(
+            encoding="utf-8")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            repo = self._repo(root, {
+                "apps/web/bad.py": "import pickle\npickle.loads(b'x')\n",
+                "apps/api/bad2.py": "import pickle\npickle.loads(b'y')\n",
+                ".github/workflows/witchdog-review.yml": pinned,
+            })
+            out = root / "env-out"
+            code = environment.main([
+                "--output", str(out), "--root", str(repo), "--authorized",
+                "--feature", "apps/web", "--signal", "developer_workflow=true"])
+            self.assertEqual(2, code)
+            doc = json.loads((out / "environment.json").read_text(encoding="utf-8"))
+            self.assertEqual("PARTIAL", doc["status"])
+            self.assertEqual("NOT_INSPECTED_OUTSIDE_FEATURE_SCOPE",
+                             doc["pr_workflow_evidence"]["status"])
+            actions = " ".join(
+                by_id(doc["capabilities"], "pr_review")[
+                    "recommended_additional_actions"])
+            self.assertIn("outside the approved feature scope", actions)
+            self.assertEqual("EXECUTED_WITH_GAPS",
+                             by_id(doc["capabilities"], "source_review")["execution_status"])
+            scan_doc = json.loads((out / "scan" / "scan.json").read_text(encoding="utf-8"))
+            entry = scan_doc["repos"][0]
+            self.assertEqual(["apps/web"], entry["investigation_features"])
+            evidence = [row["evidence"] for row in entry["findings"]]
+            self.assertTrue(any("apps/web/bad.py" in item for item in evidence))
+            self.assertFalse(any("apps/api/bad2.py" in item for item in evidence))
+            self.assertNotIn("f4dff91185e3e04eb79c693769e5f20f13bcf2f6",
+                             (out / "environment.json").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

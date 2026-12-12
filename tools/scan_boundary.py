@@ -131,12 +131,50 @@ def repo_regular_file(repo, name):
         return False
 
 
+def _git_marker(directory):
+    try:
+        (directory / ".git").lstat()
+    except OSError:
+        return False
+    return True
+
+
+def _same_path(left, right):
+    return os.path.normcase(os.path.realpath(left)) == os.path.normcase(os.path.realpath(right))
+
+
+def require_output_outside_worktrees(path, trusted_checkout=None):
+    """Refuse an output path inside any Git worktree or behind a linked part.
+
+    Only output ancestors are inspected. The one documented exception is
+    the trusted Witch Dog checkout's ignored ``.witchdog`` folder.
+    """
+    path = local_path(path)
+    trusted = Path(trusted_checkout).resolve() if trusted_checkout else Path(__file__).resolve().parents[1]
+    for ancestor in (path, *path.parents):
+        try:
+            info = ancestor.lstat()
+        except OSError:
+            continue
+        if linked(info):
+            raise ValueError("Output path contains a linked component")
+        if _git_marker(ancestor):
+            allowed_trusted = (
+                _same_path(ancestor, trusted)
+                and path.is_relative_to(trusted / ".witchdog"))
+            if not allowed_trusted:
+                raise ValueError("Output folder is inside a Git worktree")
+            break
+    return path
+
+
 def new_output(path, forbidden):
     path = local_path(path)
     if path == Path(path.anchor) or any(path.is_relative_to(repo) for repo in forbidden):
         raise ValueError("Choose a new report folder outside scanned repositories")
     if any(part.casefold() == ".git" for part in path.parts):
         raise ValueError("Do not save reports under Git metadata")
+    require_output_outside_worktrees(path)
     directory_chain(path.parent, create=True)
     path.mkdir(mode=0o700, exist_ok=False)
     return path, require_directory(path)

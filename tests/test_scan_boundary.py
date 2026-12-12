@@ -99,6 +99,77 @@ class BoundaryTests(unittest.TestCase):
         self.assertEqual(old.read_text("utf-8"), "previous run")
         self.assertFalse((self.repo / "private").exists())
 
+    def test_new_output_refuses_unselected_git_worktree(self):
+        (self.repo / ".git").mkdir(exist_ok=True)
+        other = self.root / "other"
+        (other / ".git").mkdir(parents=True)
+        output = other / "private-out"
+        with self.assertRaises(ValueError):
+            boundary.new_output(output, [self.repo])
+        self.assertFalse(output.exists())
+
+    def test_scan_refuses_output_inside_unselected_repository(self):
+        (self.repo / ".git").mkdir()
+        other = self.root / "other"
+        (other / ".git").mkdir(parents=True)
+        (other / "app.py").write_text("x = 1\n", encoding="utf-8")
+        output = other / "private-out"
+        with mock.patch.object(scanner, "host") as host:
+            with self.assertRaises(ValueError):
+                scanner.scan(self.repo, output, 25)
+        host.assert_not_called()
+        self.assertFalse(output.exists())
+
+    def test_host_scan_refuses_output_inside_repository(self):
+        (self.repo / ".git").mkdir()
+        output = self.repo / "private-out"
+        with mock.patch.object(scanner, "host") as host:
+            with self.assertRaises(ValueError):
+                scanner.scan(None, output, 1)
+        host.assert_not_called()
+        self.assertFalse(output.exists())
+
+    def test_scan_output_in_repo_outside_discovery_budget_is_refused(self):
+        first = self.root / "first"
+        (first / ".git").mkdir(parents=True)
+        second = self.root / "second"
+        (second / ".git").mkdir(parents=True)
+        output = second / "private-out"
+        with self.assertRaises(ValueError):
+            scanner.scan(self.root, output, 1)
+        self.assertFalse(output.exists())
+
+    def test_trusted_witchdog_output_exception_is_the_only_checkout_exception(self):
+        checkout = TOOLS.resolve().parents[1]
+        allowed = checkout / ".witchdog" / "inv02r-boundary-test"
+        refused = checkout / "inv02r-boundary-refused"
+        try:
+            output, _info = boundary.new_output(allowed, ())
+            self.assertTrue(output.is_dir())
+        finally:
+            import shutil as _shutil
+            _shutil.rmtree(allowed, ignore_errors=True)
+        with self.assertRaises(ValueError):
+            boundary.new_output(refused, (checkout,))
+        self.assertFalse(refused.exists())
+
+    def test_output_behind_linked_ancestor_is_refused(self):
+        link = self.root / "linked-out"
+        try:
+            link.symlink_to(self.root, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            if os.name != "nt":
+                self.skipTest("Link creation unavailable")
+            result = subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(link), str(self.root)],
+                capture_output=True)
+            if result.returncode != 0:
+                self.skipTest("Link creation unavailable")
+        output = link / "private-out"
+        with self.assertRaises(ValueError):
+            boundary.new_output(output, ())
+        self.assertFalse((self.root / "private-out").exists())
+
     def test_completion_marker_is_private_and_exclusive(self):
         output, info = boundary.new_output(self.root / "run", ())
         boundary.write_new(output, info, "scan.json", "{}\n")

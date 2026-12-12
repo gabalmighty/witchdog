@@ -55,17 +55,52 @@ Confirm authorization before execution.
 python3 tools/environment.py --output .witchdog/env-01 --root ../approved-repo --authorized
 ```
 
+The entry point has two separate phases.
+Phase one is a minimal local preview.
+It reads presence-only environment signals.
+It reads fixed local machine markers.
+It uses operator hints from the command line.
+It never reads the supplied root or features.
+It never discovers repositories in phase one.
+It never inspects workflow files in phase one.
+
+Phase two collects approved target evidence.
+Phase two runs only after `--authorized`.
+Phase two validates the approved root first.
+Phase two discovers repositories only then.
+Phase two inspects workflow evidence only then.
+
 Without `--authorized`, the tool records `HELD`.
 It runs no scan in held status.
+It performs no target discovery in held status.
 Selected capabilities show `HELD_NO_AUTHORIZATION`.
 The exit code is 2 in held status.
+Output safety may inspect output ancestors only.
 
 `--root` approves a repository target only.
 Add `--target host` for explicit host approval.
+Add `--host-inventory` only with explicit host approval.
+A repository target without a valid root records `HELD`.
+The tool never substitutes a host scan for that target.
+An explicitly approved repository runs its baseline.
+That baseline runs even when the role is `UNKNOWN`.
+Conditional recommendations stay role-dependent.
+`ASSESSED` requires a clean requested executable check.
+No executable check ran means `HELD` status.
+A gapped requested check means `PARTIAL` status.
+Held and partial runs both exit with code 2.
+
+A repository scan records a limited host section.
+That section is the disclosed approved baseline.
+It lists platform and tool presence only.
+It lists known home loader filenames only.
+Expanded inventory always needs explicit host scope.
+
 The tool refuses output inside any Git worktree.
+That refusal covers unselected Git worktrees.
+That refusal covers linked output components.
 The trusted checkout `.witchdog` folder is one exception.
-Partial scans record `PARTIAL` status.
-Partial scans also exit with code 2.
+Both scanner entry points enforce that protection.
 
 On Windows, replace `python3` with `py -3`.
 Use an unprivileged account for every run.
@@ -91,6 +126,37 @@ Installations always need separate approval.
 Enrollment always needs separate approval.
 Remote tests always need separate approval.
 
+Expanded host inventory uses the existing collector.
+It runs only with explicit host scope.
+It also needs the `--host-inventory` opt-in.
+A production VM can select it with host approval.
+A repository-only run never selects it.
+
+Deployed runtime evidence stays a deferred recommendation.
+Deployment and production roles record that recommendation.
+It covers deployed artifact digest binding.
+It covers live listener and reachability evidence.
+It covers monitoring and alerting coverage.
+No generic assessment claims runtime coverage.
+Live remote queries stay deferred always.
+Sentinel stays planned always.
+
+Pull request review stays conditional always.
+Only developer and CI signals can select it.
+Production and deployment roles exclude it.
+Mixed roles preserve the production warning.
+After authorization, the tool checks workflow configuration.
+It reads one bounded workflow file only.
+It checks a full commit pin for the action.
+It checks a pull request trigger.
+It checks Witch Dog tool references.
+It records evidence codes only.
+It never records workflow content.
+A filename alone proves nothing.
+Unpinned references stay unverified.
+Feature scope can exclude workflow evidence.
+Excluded evidence is never inspected silently.
+
 ## Feature paths
 
 Feature paths are relative to the approved root.
@@ -106,6 +172,8 @@ Feature collection covers approved feature paths.
 Shared helpers outside features need investigation evidence.
 The agent follows helpers only inside approved scope.
 The tool never expands scope silently.
+Feature-scoped runs describe metadata limits explicitly.
+Workflow metadata outside features stays uninspected.
 
 You can also pass a feature directory as `--root`.
 The scanner resolves the parent Git repository.
