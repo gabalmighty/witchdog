@@ -1,0 +1,27 @@
+{
+  "assertions": [
+    {
+      "name": "cross_tenant_read_allowed",
+      "result": "PASS"
+    },
+    {
+      "name": "self_approval_allowed",
+      "result": "PASS"
+    },
+    {
+      "name": "unsigned_pickle_rejected",
+      "result": "PASS"
+    },
+    {
+      "name": "correct_signature_pickle_loads",
+      "result": "PASS"
+    },
+    {
+      "name": "tenant_export_filtered",
+      "result": "PASS"
+    }
+  ],
+  "outcome": "PASS",
+  "receipt_kind": "TEST_EXECUTION",
+  "source_revision": "synthetic-vulnerable-1"
+}

@@ -1,0 +1,13 @@
+{
+  "candidate_ids": ["SCAN-PICKLE-01"],
+  "candidates": [
+    {
+      "control_id": "D09-PY-PICKLE",
+      "id": "SCAN-PICKLE-01",
+      "title": "Pickle load of cached report bytes"
+    }
+  ],
+  "source_revision": "synthetic-vulnerable-1",
+  "status": "COMPLETE",
+  "synthetic_excerpt": true
+}

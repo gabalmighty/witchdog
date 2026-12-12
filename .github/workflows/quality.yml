@@ -45,6 +45,8 @@ jobs:
         run: python tools/check_docs_style.py --all
       - name: Check agent planner without network
         run: python tools/agent_plan.py --help
+      - name: Check assessment validator without network
+        run: python tools/assessment.py --help
       - name: Check intelligence watchdog
         run: |
           python tools/intel_health.py --help

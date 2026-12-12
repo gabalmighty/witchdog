@@ -47,6 +47,22 @@ The planner records what tests remain. It does not run them.
 
 See [ARTEX design research](artex-research.md).
 
+## Agentic assessment records
+
+Modes are `BASELINE`, `INVESTIGATE`, `DEEP_AUDIT`, and `VERIFIED_RETEST`.
+`INVESTIGATE` is the default for coding-agent assessments.
+Collection, investigation, verification, and final assessment stay separate.
+`tools/assessment.py` validates v2 records in `schemas/assessment-v2.json`.
+It still reads v1 records for structural checks.
+Validation reports structure, evidence integrity, receipt status, and
+qualification separately.
+A v1 agentic record never qualifies as a completed investigation.
+Validation also rejects secret patterns in the record text.
+Validation does not prove an investigation happened.
+Raw scan artifacts stay unchanged.
+
+See [agentic investigation](agentic-investigation.md).
+
 ## Coverage
 
 Use tools/agent_plan.py to create an offline test plan.
