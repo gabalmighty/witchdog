@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import stat
 from pathlib import Path
@@ -185,16 +186,42 @@ def editor_findings(name: str, text: str) -> tuple[list[dict], str | None]:
     return items, "VS Code task count exceeds the inspection cap" if len(tasks) > 60 else None
 
 
-def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
-    """Inspect local worktree/index-backed names. No history or remote access."""
+def _in_feature_scope(name: str, feature_paths) -> bool:
+    if feature_paths is None:
+        return True
+    fold = os.name == "nt"
+    candidate = name.casefold() if fold else name
+    for feature in feature_paths or []:
+        if feature in (".", ""):
+            return True
+        prefix = feature.rstrip("/")
+        if fold:
+            prefix = prefix.casefold()
+        if candidate == prefix or candidate.startswith(prefix + "/"):
+            return True
+    return False
+
+
+def scan_repo(repo: Path, tracked_files: list[str] | None, *, max_findings: int = MAX_FINDINGS,
+              feature_paths=None) -> dict:
+    """Inspect local worktree/index-backed names. No history or remote access.
+
+    ``max_findings`` is this collector's own budget. Attempts past the budget
+    are counted in ``omitted_findings``. They do not stop later checks here.
+    ``feature_paths`` limits every read, including known root files.
+    """
+    if type(max_findings) is not int or not 1 <= max_findings <= 5000:
+        raise ValueError("Developer guard finding budget outside supported range")
+    finding_budget = max_findings
     repo = Path(repo)
     entries = {x for x in (tracked_files or [])
-               if isinstance(x, str) and allowed_path(x) and not BOUNDARY.sensitive_path(x)}
-    # Include only known high-signal files even if untracked.
+               if isinstance(x, str) and allowed_path(x) and not BOUNDARY.sensitive_path(x)
+               and _in_feature_scope(x, feature_paths)}
+    # Include only known high-signal files even if untracked and in scope.
     for name in ("package.json", "package-lock.json", ".gitignore",
                  ".vscode/tasks.json", ".vscode/settings.json", "init",
                  "temp_auto_push.bat", "config.bat"):
-        if regular_file(repo, name):
+        if _in_feature_scope(name, feature_paths) and regular_file(repo, name):
             entries.add(name)
     findings = []
     checked = 0
@@ -206,12 +233,22 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
     gaps = []
     if tracked_files is None:
         gaps.append("Tracked-path inventory unavailable")
+    omitted = 0
+    attempted = 0
+
+    def add_item(item):
+        nonlocal omitted, attempted
+        attempted += 1
+        if any(x["control"] == item["control"] and
+               x["evidence"] == item["evidence"] for x in findings):
+            return
+        if len(findings) >= finding_budget:
+            omitted += 1
+            return
+        findings.append(item)
+
     def add(code, p, why, *, risk="REVIEW", conf="PATTERN_CANDIDATE", line=None):
-        if len(findings) < MAX_FINDINGS:
-            item = finding(code, p, why, risk=risk, confidence=conf, line=line)
-            if not any(x["control"] == item["control"] and
-                       x["evidence"] == item["evidence"] for x in findings):
-                findings.append(item)
+        add_item(finding(code, p, why, risk=risk, confidence=conf, line=line))
 
     manifest = sorted(x for x in entries if x.rsplit("/", 1)[-1] == "package.json"
                       and "node_modules/" not in x)
@@ -241,6 +278,8 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
                     risk="HIGH")
 
     for name in EDITOR_PATHS:
+        if not _in_feature_scope(name, feature_paths):
+            continue
         text = bounded_text(repo, name)
         if text is None:
             if name in entries:
@@ -248,7 +287,8 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
             continue
         checked += 1
         items, gap = editor_findings(name, text)
-        findings.extend(items[:MAX_FINDINGS - len(findings)])
+        for item in items:
+            add_item(item)
         if gap:
             gaps.append(gap)
 
@@ -270,7 +310,8 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
         elif EVAL.search(content) and REMOTE.search(content):
             add("M06", name, "Config has network and code-evaluation traits; inspect data flow",
                 risk="REVIEW")
-    ignore = bounded_text(repo, ".gitignore")
+    ignore = bounded_text(repo, ".gitignore") if _in_feature_scope(
+        ".gitignore", feature_paths) else None
     if ignore is None and ".gitignore" in entries:
         gaps.append("Selected Git ignore file was unavailable in the worktree")
     if ignore is not None:
@@ -300,6 +341,8 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
                 "Font-like asset contains executable-source traits, not a known font header",
                 risk="HIGH")
     for name in ("init", "temp_auto_push.bat"):
+        if not _in_feature_scope(name, feature_paths):
+            continue
         raw = bounded_bytes(repo, name)
         if raw is None:
             if name in entries:
@@ -341,12 +384,14 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
                 "Exact published malicious npm release " + pkg + "@" + version +
                 " in lockfile; execution and installed artifact UNKNOWN", risk="HIGH",
                 conf="PUBLISHED_VERSION_MATCH")
-    if len(findings) >= MAX_FINDINGS:
+    if omitted:
         gaps.append("Finding limit reached; review is PARTIAL")
     return {
         "schema_version": 1, "version": VERSION,
         "status": "SUSPECTED" if findings else "UNKNOWN" if gaps else "NO_INDICATOR_IN_CHECKED_PATHS",
         "incomplete": bool(gaps),
+        "findings_attempted": attempted, "omitted_findings": omitted,
+        "finding_budget": finding_budget,
         "findings": [dict(item, provenance="WORKTREE") for item in findings],
         "checked_files": checked, "checked_npm_locks": checked_locks,
         "coverage_gaps": exclusions + sorted(set(gaps)), "network_requests": 0, "target_code_executed": False,
