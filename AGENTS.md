@@ -14,6 +14,7 @@ The host that runs the agent can differ from the deployment host.
 
 ## ROUTE
 
+- Environment assessment: Follow docs/environment-assessment.md.
 - Host and source review: Follow PROMPT.md.
 - Developer device or malware scan: Follow scan_prompt.md.
 - Web application VAPT: Follow web_prompt.md.

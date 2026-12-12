@@ -12,10 +12,20 @@ import shutil
 import sys
 from pathlib import Path
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 SOURCE_FILE_LIMIT = 262144
 SOURCE_FILE_COUNT = 500
 SOURCE_BYTES = 8 * 1024 * 1024
+# Collection budgets are separate from report presentation budgets.
+# A per-collector budget stops one noisy collector from starving the others.
+# The per-repository budget bounds total stored findings in scan.json.
+DEFAULT_MAX_FINDINGS_PER_COLLECTOR = 250
+DEFAULT_MAX_FINDINGS_PER_REPO = 2000
+HARD_MAX_FINDINGS_PER_COLLECTOR = 5000
+HARD_MAX_FINDINGS_PER_REPO = 10000
+HARD_MAX_SOURCE_FILES = 20000
+HARD_MAX_SOURCE_BYTES = 64 * 1024 * 1024
+REPORT_EXAMPLES_PER_GROUP = 3
 SKIP = {".git", ".witchdog", "node_modules", ".venv", "venv", ".next",
         "__pycache__", "dist", "build", "vendor", "target", ".terraform"}
 EXAMPLE = re.compile(r"\.(?:example|sample|template|dist)$", re.I)
@@ -284,13 +294,116 @@ def discover(root, max_repos=25, depth_limit=4):
         dirs[:] = eligible
     return found, gaps
 
+HIGH_RISK_PREFIXES = ("D09", "F04", "F09", "C07", "E01", "M0")
+
+
+def finding_priority(item):
+    """Rank significant risks ahead of repeated hardening observations."""
+    control = str(item.get("control", ""))
+    if item.get("risk_hint") == "HIGH" or control.startswith(HIGH_RISK_PREFIXES):
+        return "HIGH"
+    return "NORMAL"
+
+
+def normalize_budgets(budgets=None):
+    """Return validated collection budgets with explicit defaults."""
+    budgets = dict(budgets or {})
+    def pick(key, default, ceiling):
+        value = budgets.get(key, default)
+        if type(value) is not int or not 1 <= value <= ceiling:
+            raise ValueError(f"Budget {key} outside supported range")
+        return value
+    return {
+        "max_findings_per_collector": pick(
+            "max_findings_per_collector", DEFAULT_MAX_FINDINGS_PER_COLLECTOR,
+            HARD_MAX_FINDINGS_PER_COLLECTOR),
+        "max_findings_per_repo": pick(
+            "max_findings_per_repo", DEFAULT_MAX_FINDINGS_PER_REPO,
+            HARD_MAX_FINDINGS_PER_REPO),
+        "max_source_files": pick(
+            "max_source_files", SOURCE_FILE_COUNT, HARD_MAX_SOURCE_FILES),
+        "max_source_bytes": pick(
+            "max_source_bytes", SOURCE_BYTES, HARD_MAX_SOURCE_BYTES),
+        "max_index_names": pick(
+            "max_index_names", BOUNDARY.MAX_NAMES, BOUNDARY.MAX_NAMES_CEILING),
+        "max_index_bytes": pick(
+            "max_index_bytes", BOUNDARY.MAX_INDEX, BOUNDARY.MAX_INDEX_CEILING),
+    }
+
+
+class FindingCollector:
+    """Bounded finding store for one repository.
+
+    Each collector has its own budget. A high-priority finding may exceed
+    its collector budget, but never the per-repository storage budget.
+    Omitted attempts are counted. They never stop later collectors.
+    """
+
+    def __init__(self, budgets=None):
+        self.budgets = normalize_budgets(budgets)
+        self.items = []
+        self.collector = "general"
+        self.per_collector = {}
+        self.omitted_total = 0
+
+    def _slot(self, name=None):
+        name = name or self.collector
+        return self.per_collector.setdefault(
+            name, {"collected": 0, "omitted": 0,
+                   "budget": self.budgets["max_findings_per_collector"]})
+
+    def add(self, item, *, collector=None):
+        slot = self._slot(collector)
+        over_collector = slot["collected"] >= slot["budget"]
+        over_total = len(self.items) >= self.budgets["max_findings_per_repo"]
+        if over_total or (over_collector and finding_priority(item) != "HIGH"):
+            slot["omitted"] += 1
+            self.omitted_total += 1
+            return False
+        self.items.append(item)
+        slot["collected"] += 1
+        return True
+
+    def extend(self, items, *, collector=None):
+        for item in items:
+            self.add(item, collector=collector)
+
+    def collector_state(self, name):
+        return self._slot(name)
+
+    def summary(self):
+        per = {k: dict(v) for k, v in sorted(self.per_collector.items())}
+        return {
+            "status": "TRUNCATED" if self.omitted_total else "COLLECTED",
+            "truncated": bool(self.omitted_total),
+            "collected": len(self.items),
+            "omitted": self.omitted_total,
+            "max_findings_per_repo": self.budgets["max_findings_per_repo"],
+            "max_findings_per_collector": self.budgets["max_findings_per_collector"],
+            "per_collector": per,
+        }
+
+
+def _collector_add(out, item, *, collector=None):
+    """Add to a FindingCollector, or append to a legacy plain list."""
+    if isinstance(out, FindingCollector):
+        return out.add(item, collector=collector)
+    out.append(item)
+    return True
+
+
 def finding(items, code, status, evidence, why, *, line=None,
-            evidence_class="SOURCE_DECLARED", provenance="WORKTREE"):
-    if len(items) < 120:
-        suffix = ":" + str(line) if line else ""
-        items.append({"control": code, "status": status, "evidence": safe(evidence, 200 - len(suffix)) + suffix,
-                      "reason": safe(why, 300), "evidence_class": evidence_class,
-                      "provenance": provenance})
+            evidence_class="SOURCE_DECLARED", provenance="WORKTREE",
+            collector=None):
+    suffix = ":" + str(line) if line else ""
+    item = {"control": code, "status": status,
+            "evidence": safe(evidence, 200 - len(suffix)) + suffix,
+            "reason": safe(why, 300), "evidence_class": evidence_class,
+            "provenance": provenance}
+    if isinstance(items, FindingCollector):
+        items.add(item, collector=collector)
+    else:
+        items.append(item)
 
 
 def bounded_source(repo, path, remaining, guard=None):
@@ -302,10 +415,15 @@ def bounded_source(repo, path, remaining, guard=None):
     return raw
 
 
-def source_pass(repo, files, out, *, sast=False, guard=None):
+def source_pass(repo, files, out, *, sast=False, guard=None, budgets=None):
     module_name = "source_sast" if sast else "source_config"
     control = "D09-SAST" if sast else "SOURCE-CONFIG"
-    coverage = {"control": control, "status": "UNKNOWN", "files_checked": 0, "coverage_gaps": []}
+    collector_name = "source_sast" if sast else "source_config"
+    budgets = normalize_budgets(budgets) if isinstance(out, FindingCollector) or budgets else None
+    limits = budgets or normalize_budgets(None)
+    coverage = {"control": control, "status": "UNKNOWN", "files_checked": 0,
+                "files_considered": 0, "files_unprocessed": 0,
+                "findings_omitted": 0, "coverage_gaps": []}
     gaps = coverage["coverage_gaps"]
     if files is None:
         gaps.append("Git index unavailable")
@@ -317,13 +435,20 @@ def source_pass(repo, files, out, *, sast=False, guard=None):
         return coverage
     if sast:
         coverage.update(engine=module.ENGINE_VERSION, rule_set=module.RULESET_VERSION)
-    remaining, visited = SOURCE_BYTES, 0
+    eligible = []
     for path in dict.fromkeys(files):
         kind = "python" if sast else module.config_kind(path)
         if not kind or (sast and not path.lower().endswith(".py")):
             continue
-        if visited >= SOURCE_FILE_COUNT or remaining <= 0:
-            gaps.append("Source file or byte budget exhausted")
+        eligible.append((path, kind))
+    coverage["files_considered"] = len(eligible)
+    remaining, visited = limits["max_source_bytes"], 0
+    before_omitted = (out.collector_state(collector_name)["omitted"]
+                      if isinstance(out, FindingCollector) else 0)
+    budget_gap = False
+    for path, kind in eligible:
+        if visited >= limits["max_source_files"] or remaining <= 0:
+            budget_gap = True
             break
         visited += 1
         try:
@@ -334,17 +459,25 @@ def source_pass(repo, files, out, *, sast=False, guard=None):
             for rule, status, line, reason in checks:
                 if status == "UNKNOWN" and "Some source checks were incomplete" not in gaps:
                     gaps.append("Some source checks were incomplete")
-                if len(out) >= 120:
-                    gaps.append("Finding budget reached")
-                    return coverage
-                finding(out, rule, status, path, reason, line=line)
+                # A spent budget for this pass is recorded. Later passes run.
+                finding(out, rule, status, path, reason, line=line,
+                        collector=collector_name)
             coverage["files_checked"] += 1
         except (OSError, UnicodeError, SyntaxError, ValueError, RuntimeError) as exc:
             if "Some source files could not be checked" not in gaps:
                 gaps.append("Some source files could not be checked")
             line = exc.lineno if isinstance(exc, SyntaxError) else None
             finding(out, control, "UNKNOWN", path,
-                    "Source input unavailable, invalid, unsupported or outside scan limits", line=line)
+                    "Source input unavailable, invalid, unsupported or outside scan limits",
+                    line=line, collector=collector_name)
+    coverage["files_unprocessed"] = coverage["files_considered"] - coverage["files_checked"]
+    if budget_gap:
+        gaps.append("Source file or byte budget exhausted")
+    if isinstance(out, FindingCollector):
+        coverage["findings_omitted"] = (
+            out.collector_state(collector_name)["omitted"] - before_omitted)
+        if coverage["findings_omitted"]:
+            gaps.append("Source finding budget reached; later collectors still ran")
     if not gaps:
         coverage["status"] = "TESTED" if coverage["files_checked"] else ("UNKNOWN" if sast else "N/A")
         if sast and not coverage["files_checked"]:
@@ -352,18 +485,176 @@ def source_pass(repo, files, out, *, sast=False, guard=None):
     return coverage
 
 
-def inspect(repo, root, *, dependencies=None, source_sast=False, include_git_provenance=False):
+def _git_marker(directory):
+    try:
+        (directory / ".git").lstat()
+    except OSError:
+        return False
+    return True
+
+
+def _valid_feature_parts(feature):
+    """Return portable repository-relative parts, or None when unsafe."""
+    if not isinstance(feature, str) or not feature or "\\" in feature:
+        return None
+    if feature.startswith("/") or re.match(r"^[A-Za-z]:", feature):
+        return None
+    if feature == ".":
+        return ()
+    parts = feature.split("/")
+    if any(not BOUNDARY.portable_component(part) or part.casefold() == ".git"
+           for part in parts):
+        return None
+    return tuple(parts)
+
+
+def resolve_feature_scope(root, features, max_repos=25):
+    """Resolve approved feature paths under ``root`` to parent Git roots.
+
+    ``features`` are paths relative to ``root``. When ``root`` is the
+    repository root, each feature is repository-relative. Repository
+    identity and investigation path stay separate in the returned records.
+    Nothing outside ``root`` is added. Unsafe, missing, linked and
+    cross-device paths produce gaps and are skipped.
+    """
+    root = BOUNDARY.local_path(root)
+    root_info = BOUNDARY.directory_chain(root)
+    targets, gaps = [], []
+
+    def gap(message):
+        if message not in gaps:
+            gaps.append(message)
+
+    for feature in features or []:
+        parts = _valid_feature_parts(feature)
+        if parts is None:
+            gap("Feature path is unsafe or unsupported")
+            continue
+        target = root.joinpath(*parts) if parts else root
+        is_file = False
+        try:
+            info = BOUNDARY.directory_chain(target.parent if parts else root.parent)
+            target_info = target.lstat()
+            if BOUNDARY.linked(target_info):
+                gap("Feature path is linked or unsupported")
+                continue
+            import stat as _stat
+            if _stat.S_ISREG(target_info.st_mode):
+                is_file = True
+            elif not _stat.S_ISDIR(target_info.st_mode):
+                gap("Feature path type is unsupported")
+                continue
+            if info.st_dev != root_info.st_dev or target_info.st_dev != root_info.st_dev:
+                gap("Feature path crosses a filesystem boundary")
+                continue
+        except (OSError, ValueError):
+            gap("Feature path is missing or unavailable")
+            continue
+        start = target.parent if is_file else target
+        repo = None
+        current = start
+        while True:
+            if _git_marker(current):
+                repo = current
+                break
+            if current == root:
+                break
+            current = current.parent
+        if repo is None:
+            gap("Feature path is not inside a Git repository under the approved root")
+            continue
+        repo_rel = (target.relative_to(repo).as_posix()
+                    if target != repo else ".")
+        existing = next((t for t in targets if t["repo"] == repo), None)
+        if existing is None:
+            if len(targets) >= max_repos:
+                gap("Repository budget exhausted")
+                continue
+            existing = {"repo": repo, "features": [], "workspace_features": []}
+            targets.append(existing)
+        if repo_rel not in existing["features"]:
+            existing["features"].append(repo_rel)
+        ws_rel = target.relative_to(root).as_posix() if target != root else "."
+        if ws_rel not in existing["workspace_features"]:
+            existing["workspace_features"].append(ws_rel)
+    return targets, gaps
+
+
+def resolve_parent_repo(root):
+    """Resolve ``root`` itself as a feature inside a parent Git repository.
+
+    Used only when downward discovery finds no repository under ``root``.
+    Collection stays limited to the feature prefix inside that repository.
+    Returns (repo, repo_relative_feature) or (None, None). Unsafe or
+    cross-device ancestors stop the walk with no target.
+    """
+    root = BOUNDARY.local_path(root)
+    root_info = BOUNDARY.directory_chain(root)
+    current = root
+    while True:
+        if _git_marker(current):
+            feature = root.relative_to(current).as_posix() if root != current else "."
+            return current, feature
+        parent = current.parent
+        if parent == current:
+            return None, None
+        try:
+            info = BOUNDARY.require_directory(parent)
+        except (OSError, ValueError):
+            return None, None
+        if info.st_dev != root_info.st_dev:
+            return None, None
+        current = parent
+
+
+def _under_features(path, features):
+    for feature in features or []:
+        if feature in (".", ""):
+            return True
+        prefix = feature.rstrip("/")
+        if path == prefix or path.startswith(prefix + "/"):
+            return True
+    return False
+
+
+def inspect(repo, root, *, dependencies=None, source_sast=False,
+            include_git_provenance=False, budgets=None, feature_paths=None):
     developer = developer_guard_module()
+    budgets = normalize_budgets(budgets)
+    respecting_features = None
+    if feature_paths:
+        cleaned = []
+        for feature in feature_paths:
+            if _valid_feature_parts(feature) is not None:
+                cleaned.append(feature)
+        respecting_features = cleaned or None
     git_report = None
     if include_git_provenance:
         git_report, index_files = trusted_module("git_provenance").inspect(repo, developer, root)
     else:
-        index_files = BOUNDARY.read_index(repo, root)
+        index_files = BOUNDARY.read_index(
+            repo, root, max_names=budgets["max_index_names"],
+            max_names_bytes=BOUNDARY.MAX_NAMES_BYTES_CEILING,
+            max_index_bytes=budgets["max_index_bytes"])
     files = [path for path in (index_files or []) if BOUNDARY.source_path(path)]
     content_paths = [path for path in files if not BOUNDARY.sensitive_path(path)]
-    relative_repo = repo.relative_to(root)
-    out = []
+    if respecting_features:
+        collection_paths = [p for p in content_paths if _under_features(p, respecting_features)]
+    else:
+        collection_paths = content_paths
+    # ``root`` can be an approved workspace or a feature inside ``repo``.
+    try:
+        relative_repo = repo.relative_to(root)
+    except ValueError:
+        relative_repo = Path(repo.name)
+    out = FindingCollector(budgets)
     coverage_gaps = []
+    if respecting_features and index_files is not None and not collection_paths:
+        coverage_gaps.append("No tracked files under approved feature paths")
+    if respecting_features:
+        coverage_gaps.append(
+            "Feature-scoped collection: deterministic checks cover approved "
+            "feature paths; shared helpers need investigation evidence")
     if index_files is None:
         coverage_gaps.append("Git index unavailable or unsupported")
     elif len(files) != len(index_files):
@@ -371,26 +662,31 @@ def inspect(repo, root, *, dependencies=None, source_sast=False, include_git_pro
     if git_report and any(record["status"] in ("UNKNOWN", "PARTIAL") for record in git_report["coverage"].values()):
         coverage_gaps.append("Offline Git provenance was incomplete")
     lock_status, matched = ("UNKNOWN", False) if dependencies is None else dependencies.inspect(
-        repo, safe(relative_repo.as_posix()), content_paths if index_files is not None else None,
+        repo, safe(relative_repo.as_posix()), collection_paths if index_files is not None else None,
     )
     control_status = "STALE" if lock_status == "STALE" else "WARN" if matched else "UNKNOWN"
     for control in ("B02", "B08"):
         finding(out, control, control_status, "dependencies.json",
                 f"Offline lockfile comparison: {lock_status}. Running-artifact checks not performed.",
-                provenance="WORKTREE" if dependencies else "NOT_INSPECTED")
+                provenance="WORKTREE" if dependencies else "NOT_INSPECTED",
+                collector="dependencies")
     if index_files is None:
         finding(out, "F01", "UNKNOWN", ".git", "Git index unavailable; source coverage incomplete",
-                provenance="INDEX")
+                provenance="INDEX", collector="git_index")
     else:
-        sensitive = [p for p in files if BOUNDARY.sensitive_path(p) and not EXAMPLE.search(p)]
-        for p in sensitive[:15]:
-            finding(out, "E01", "WARN", p, "Tracked secret-like file name; value NOT read", provenance="INDEX")
+        sensitive = [p for p in files
+                     if BOUNDARY.sensitive_path(p) and not EXAMPLE.search(p)
+                     and (not respecting_features or _under_features(p, respecting_features))]
+        for p in sensitive:
+            finding(out, "E01", "WARN", p, "Tracked secret-like file name; value NOT read",
+                    provenance="INDEX", collector="secret_filename")
         if not sensitive:
             finding(out, "E01", "UNKNOWN", "git ls-files",
-                    "No secret-like tracked paths; secret contents, refs, history and CI artifacts NOT assessed",
-                    provenance="INDEX")
+                    "No secret-like tracked paths in collection scope; secret contents, refs, history and CI artifacts NOT assessed",
+                    provenance="INDEX", collector="secret_filename")
     tracked_count = len(files)
-    files = [path for path in content_paths if developer.allowed_path(path)]
+    feature_tracked_count = len(collection_paths)
+    files = [path for path in collection_paths if developer.allowed_path(path)]
     package_files = [p for p in files if p.rsplit("/", 1)[-1] == "package.json" and
                      len(Path(p).parts) <= 5 and "node_modules" not in p]
     if not package_files and developer.regular_file(repo, "package.json"):
@@ -402,13 +698,15 @@ def inspect(repo, root, *, dependencies=None, source_sast=False, include_git_pro
     for p in package_files[:25]:
         raw = developer.bounded_text(repo, p)
         if raw is None:
-            finding(out, "F02", "UNKNOWN", p, "Selected manifest unavailable or unsafe")
+            finding(out, "F02", "UNKNOWN", p, "Selected manifest unavailable or unsafe",
+                    collector="package_scripts")
             coverage_gaps.append("Selected manifest unavailable, linked or over budget")
             continue
         try:
             pkg = json.loads(raw)
         except (ValueError, RecursionError):
-            finding(out, "B02", "WARN", p, "Malformed package.json; vulnerability comparison unavailable")
+            finding(out, "B02", "WARN", p, "Malformed package.json; vulnerability comparison unavailable",
+                    collector="package_scripts")
             coverage_gaps.append("Selected manifests could not be parsed")
             continue
         scripts = pkg.get("scripts", {}) if isinstance(pkg, dict) else {}
@@ -420,55 +718,91 @@ def inspect(repo, root, *, dependencies=None, source_sast=False, include_git_pro
                     continue
                 if DEV.search(body):
                     finding(out, "A06", "WARN", p + ":scripts." + name,
-                            "Potential all-interface dev server; live listener/reachability UNKNOWN")
+                            "Potential all-interface dev server; live listener/reachability UNKNOWN",
+                            collector="package_scripts")
                 if name in ("preinstall", "install", "postinstall", "prepare"):
                     finding(out, "F02", "WARN", p + ":scripts." + name,
-                            "Lifecycle execution path needs review; NOT executed")
+                            "Lifecycle execution path needs review; NOT executed",
+                            collector="package_scripts")
         if not any(developer.regular_file(repo, (Path(p).parent / lock).as_posix()) for lock in locks):
-            finding(out, "F01", "WARN", p, "No sibling lockfile found; may use workspace root lockfile")
+            finding(out, "F01", "WARN", p, "No sibling lockfile found; may use workspace root lockfile",
+                    collector="package_scripts")
     for p in files:
         if any(part in ("public", "wwwroot") for part in p.split("/")[:-1]) and PUBLIC.search(p):
-            finding(out, "E03", "WARN", p, "Filename-only sensitive public file heuristic; no contents inspected")
-    source_paths = content_paths if index_files is not None else None
-    config_coverage = source_pass(repo, source_paths, out, guard=developer)
-    sast_coverage = (source_pass(repo, source_paths, out, sast=True, guard=developer) if source_sast else {
+            finding(out, "E03", "WARN", p, "Filename-only sensitive public file heuristic; no contents inspected",
+                    collector="public_files")
+    source_paths = collection_paths if index_files is not None else None
+    config_coverage = source_pass(repo, source_paths, out, guard=developer, budgets=budgets)
+    sast_coverage = (source_pass(repo, source_paths, out, sast=True, guard=developer, budgets=budgets)
+                     if source_sast else {
         "control": "D09-SAST", "status": "UNKNOWN", "files_checked": 0,
+        "files_considered": 0, "files_unprocessed": 0, "findings_omitted": 0,
         "coverage_gaps": ["Optional SAST was not enabled"],
     })
     if config_coverage["status"] == "UNKNOWN" or (source_sast and sast_coverage["status"] == "UNKNOWN"):
         coverage_gaps.append("Requested source configuration or static analysis was incomplete")
     if ".gitmodules" in files:
         finding(out, "F01", "WARN", ".gitmodules", "Verify gitlink, tracked branch and built artifact alignment",
-                provenance="INDEX")
+                provenance="INDEX", collector="git_index")
     try:
-        guard = developer.scan_repo(repo, files if index_files is not None else None)
-        for item in guard["findings"]:
-            if len(out) < 120:
-                out.append(item)
+        guard_budget = budgets["max_findings_per_collector"]
+        try:
+            guard = developer.scan_repo(
+                repo, files if index_files is not None else None,
+                max_findings=guard_budget)
+        except TypeError:
+            # A guard double without the budget parameter keeps legacy shape.
+            guard = developer.scan_repo(repo, files if index_files is not None else None)
+        out.extend(guard["findings"], collector="developer_guard")
     except (OSError, ValueError, TypeError, KeyError, RecursionError):
         guard = {
             "status": "UNKNOWN", "checked_files": 0, "checked_npm_locks": 0,
             "findings": [], "coverage_gaps": ["Developer guard could not run"],
-            "scope": "NOT_INSPECTED",
+            "scope": "NOT_INSPECTED", "omitted_findings": 0, "finding_budget": 0,
         }
         finding(out, "M00", "UNKNOWN", "developer malware patterns",
-                "Developer guard unavailable; no malware-clearance claim")
+                "Developer guard unavailable; no malware-clearance claim",
+                collector="developer_guard")
         coverage_gaps.append("Developer guard could not run")
     if guard.get("incomplete"):
         coverage_gaps.append("Selected developer-malware checks were incomplete")
+    if guard.get("omitted_findings"):
+        coverage_gaps.append(
+            "Developer guard finding budget reached; omitted findings counted")
     finding(out, "A03", "UNKNOWN", "source vs deployed runtime",
             "No authenticated deployed-image/commit/digest evidence was collected",
-            evidence_class="UNKNOWN", provenance="NOT_INSPECTED")
+            evidence_class="UNKNOWN", provenance="NOT_INSPECTED",
+            collector="runtime_unknown")
     finding(out, "A02", "UNKNOWN", "listeners and network reachability",
             "Source review does not establish local binds or deployed network reachability",
-            evidence_class="UNKNOWN", provenance="NOT_INSPECTED")
-    if len(out) >= 120:
-        coverage_gaps.append("Source finding count limit reached")
+            evidence_class="UNKNOWN", provenance="NOT_INSPECTED",
+            collector="runtime_unknown")
+    collection = out.summary()
+    # Guard omissions inside its own budget are collection omissions too.
+    guard_omitted = int(guard.get("omitted_findings", 0) or 0)
+    if guard_omitted:
+        collection["omitted"] += guard_omitted
+        collection["truncated"] = True
+        collection["status"] = "TRUNCATED"
+        slot = collection["per_collector"].setdefault(
+            "developer_guard",
+            {"collected": 0, "omitted": 0,
+             "budget": budgets["max_findings_per_collector"]})
+        slot["omitted"] += guard_omitted
+    if collection["omitted"]:
+        coverage_gaps.append(
+            "Finding collection truncated by collector budgets; omitted "
+            "findings are counted in the collection record")
     evaluated = {guard["status"], git_report["status"] if git_report else "UNKNOWN"}
     malware_status = ("SUSPECTED" if "SUSPECTED" in evaluated else "UNKNOWN"
                       if "UNKNOWN" in evaluated else "NO_INDICATOR_IN_CHECKED_PATHS")
     return {"repo": safe(relative_repo), "tracked_count": tracked_count,
-             "evidence_class": "SOURCE_DECLARED", "findings": out,
+             "feature_tracked_count": feature_tracked_count,
+             "investigation_features": list(respecting_features or []),
+             "collection_scope": "FEATURE_PATHS" if respecting_features else "REPOSITORY",
+             "source_revision": "UNKNOWN",
+             "evidence_class": "SOURCE_DECLARED", "findings": list(out.items),
+             "collection": collection,
              "coverage_gaps": sorted(set(coverage_gaps)),
              "developer_malware_status": malware_status, "git_provenance": git_report,
             "source_config": config_coverage, "source_sast": sast_coverage,
@@ -478,7 +812,40 @@ def inspect(repo, root, *, dependencies=None, source_sast=False, include_git_pro
                 "checked_npm_locks": guard["checked_npm_locks"],
                 "coverage_gaps": guard["coverage_gaps"],
                 "scope": guard["scope"],
+                "omitted_findings": guard_omitted,
+                "finding_budget": guard.get("finding_budget", 0),
             }}
+
+def _presentation_rank(item):
+    if finding_priority(item) == "HIGH":
+        return 0
+    if item.get("status") == "WARN":
+        return 1
+    if item.get("status") in ("UNKNOWN", "STALE"):
+        return 2
+    return 3
+
+
+def grouped_finding_rows(findings):
+    """Group repeats for presentation. Collection keeps every entry."""
+    groups = {}
+    order = {}
+    for index, item in enumerate(findings or []):
+        key = (item.get("control"), item.get("status"), item.get("evidence_class"),
+               item.get("provenance", "WORKTREE"), item.get("reason"))
+        groups.setdefault(key, []).append(item)
+        order.setdefault(key, index)
+    keys = sorted(groups, key=lambda k: (_presentation_rank(groups[k][0]), order[k]))
+    rows = []
+    for key in keys:
+        items = groups[key]
+        rows.extend(items[:REPORT_EXAMPLES_PER_GROUP])
+        if len(items) > REPORT_EXAMPLES_PER_GROUP:
+            marker = dict(items[0])
+            marker["_group_count"] = len(items)
+            rows.append(marker)
+    return rows
+
 
 def report_md(doc):
     lines = ["# Witch Dog local audit", "",
@@ -547,9 +914,33 @@ def report_md(doc):
                              "; rule set: " + safe(coverage["rule_set"]))
             for gap in coverage.get("coverage_gaps", []):
                 lines.append("  - Coverage gap: " + safe(gap))
+        collection = repo.get("collection") or {}
+        if collection:
+            lines.append("- Collection: **" + safe(collection.get("status", "UNKNOWN")) +
+                         "** (" + safe(collection.get("collected", len(repo["findings"]))) +
+                         " collected, " + safe(collection.get("omitted", 0)) +
+                         " omitted, " + safe(collection.get("tracked_count", repo.get("tracked_count", "unknown"))) +
+                         " tracked files). Individual evidence stays in `scan.json`.")
+        if repo.get("investigation_features"):
+            lines.append("- Investigation features: `" +
+                         safe(", ".join(repo["investigation_features"])) + "`")
+        for key in ("source_config", "source_sast"):
+            coverage = repo.get(key, {})
+            if "files_considered" in coverage:
+                lines.append("- " + key + " files: " +
+                             safe(coverage.get("files_checked", 0)) + " checked, " +
+                             safe(coverage.get("files_unprocessed", 0)) + " unprocessed, " +
+                             safe(coverage.get("findings_omitted", 0)) + " findings omitted")
         lines.extend(["", "| Control | Status | Evidence class | Provenance | Evidence | Explanation |",
                       "|---|---|---|---|---|---|"])
-        for item in repo["findings"]:
+        for item in grouped_finding_rows(repo["findings"]):
+            if item.get("_group_count"):
+                lines.append("| " + item["control"] + " | GROUPED | " + item["evidence_class"] +
+                             " | " + item.get("provenance", "WORKTREE") +
+                             " | `scan.json` | " + safe(item["_group_count"]) +
+                             " repeated entries in this group; examples above, "
+                             "all entries preserved in scan.json |")
+                continue
             lines.append("| " + item["control"] + " | " + item["status"] + " | " +
                          item["evidence_class"] + " | " + item.get("provenance", "WORKTREE") +
                          " | `" + safe(item["evidence"], 300) + "` | " +
@@ -592,12 +983,30 @@ def git_report_md(report):
 
 def scan(root, output, max_repos, database=None, *, include_inventory=False, source_sast=False,
          include_git_provenance=False, intel_dir=None, intel_max_age_hours=None,
-         intel_public_hex=None):
+         intel_public_hex=None, budgets=None, features=None):
+    budgets = normalize_budgets(budgets)
     host_only = root is None
     root = None if host_only else BOUNDARY.local_path(root)
-    repos, gaps = ([], []) if host_only else discover(root, max_repos=max_repos)
     own_checkout = Path(__file__).resolve().parents[1]
-    targets = [path for path in repos if path != own_checkout]
+    target_records = []
+    if host_only:
+        gaps = []
+    elif features:
+        target_records, gaps = resolve_feature_scope(root, features, max_repos=max_repos)
+    else:
+        repos, gaps = discover(root, max_repos=max_repos)
+        if repos:
+            target_records = [{"repo": path, "features": [], "workspace_features": []}
+                              for path in repos]
+        else:
+            parent_repo, feature = resolve_parent_repo(root)
+            if parent_repo is not None:
+                target_records = [{"repo": parent_repo,
+                                   "features": [] if feature == "." else [feature],
+                                   "workspace_features": ["."]}]
+                gaps = []
+    target_records = [t for t in target_records if t["repo"] != own_checkout]
+    targets = [t["repo"] for t in target_records]
     output, output_info = BOUNDARY.new_output(output, targets)
     intel_directory, _intel_kind = _resolve_intel_dir(intel_dir)
     intel = intel_status(intel_dir, public_hex=intel_public_hex)
@@ -613,7 +1022,14 @@ def scan(root, output, max_repos, database=None, *, include_inventory=False, sou
              "host": host(include_inventory), "intel": intel, "repos": [],
             "deployed_runtime": {"status": "UNKNOWN", "evidence_class": "UNKNOWN",
                                  "reason": "No authenticated deployed artifact evidence"},
-            "coverage_gaps": gaps, "action": "READ_ONLY"}
+            "coverage_gaps": gaps, "action": "READ_ONLY",
+            "budgets": budgets,
+            "feature_scope": {
+                "mode": "FEATURE_PATHS" if features else "REPOSITORY_OR_ROOT_FEATURE",
+                "features": list(features or []),
+                "targets": [{"repo": safe(t["repo"].name),
+                             "features": t.get("features", [])} for t in target_records],
+            }}
     if not host_only and not targets:
         data["coverage_gaps"].append("No git roots found in authorized scan scope")
     if include_inventory and data["host"].get("inventory", {}).get("status") != "OBSERVED":
@@ -622,9 +1038,12 @@ def scan(root, output, max_repos, database=None, *, include_inventory=False, sou
         gaps.append("Local developer-loader filename checks were incomplete")
     if not host_only:
         dependencies = dependency_audit(database)
-        for path in targets:
-            data["repos"].append(inspect(path, root, dependencies=dependencies, source_sast=source_sast,
-                                         include_git_provenance=include_git_provenance))
+        for record in target_records:
+            path = record["repo"]
+            data["repos"].append(inspect(
+                path, root, dependencies=dependencies, source_sast=source_sast,
+                include_git_provenance=include_git_provenance, budgets=budgets,
+                feature_paths=record.get("features") or None))
         dependency_report = dependencies.report(gaps) if dependencies is not None else {
             "schema_version": 1, "matcher_version": None, "status": "UNKNOWN",
             "database": {"status": "UNKNOWN", "reason": "Offline lockfile matcher unavailable"},
@@ -680,6 +1099,16 @@ def main():
                    help="Local signed intel bundle directory (default: installed bundle, then bundled snapshot)")
     s.add_argument("--intel-max-age-hours", type=float,
                    help="Treat intel older than this limit as a coverage gap")
+    s.add_argument("--feature", action="append", default=[],
+                   help="Approved path relative to --root; repeat for multiple paths")
+    s.add_argument("--max-findings-per-collector", type=int,
+                   help="Per-collector finding budget (default 250, max 5000)")
+    s.add_argument("--max-findings-per-repo", type=int,
+                   help="Per-repository stored finding budget (default 2000, max 10000)")
+    s.add_argument("--max-source-files", type=int,
+                   help="Source files per pass budget (default 500, max 20000)")
+    s.add_argument("--max-source-bytes", type=int,
+                   help="Source bytes per pass budget (default 8388608, max 67108864)")
     h = sub.add_parser("host", allow_abbrev=False, help="Report on this machine without repository discovery")
     h.add_argument("--output", type=Path, required=True)
     h.add_argument("--intel-dir", type=Path,
@@ -707,10 +1136,23 @@ def main():
         if args.intel_max_age_hours is not None and \
                 not 0 < args.intel_max_age_hours <= 720:
             p.error("--intel-max-age-hours must be greater than 0 and at most 720")
+        budgets = {}
+        for key, attr in (("max_findings_per_collector", "max_findings_per_collector"),
+                          ("max_findings_per_repo", "max_findings_per_repo"),
+                          ("max_source_files", "max_source_files"),
+                          ("max_source_bytes", "max_source_bytes")):
+            value = getattr(args, attr)
+            if value is not None:
+                budgets[key] = value
+        try:
+            budgets = normalize_budgets(budgets)
+        except ValueError:
+            p.error("Collector budget outside supported range")
         return scan(args.root, args.output, args.max_repos, include_inventory=args.host_inventory,
                     database=args.dependency_db, source_sast=args.source_sast,
                     include_git_provenance=args.git_provenance, intel_dir=args.intel_dir,
-                    intel_max_age_hours=args.intel_max_age_hours)
+                    intel_max_age_hours=args.intel_max_age_hours,
+                    budgets=budgets, features=args.feature or None)
     except FileExistsError:
         print("Witch Dog HOLD: Choose a new report folder.", file=sys.stderr)
         return 2

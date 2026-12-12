@@ -455,7 +455,7 @@ No approved live model run is recorded for this release.
 Mocked or hand-written records do not fill that gap.
 Qualify one real agent run in WDG-INV-04.
 
-## WDG-INV-02 handoff: environment-aware entry
+## WDG-INV-02 environment-aware entry
 
 The first README entry invites a generic request.
 The request reads: assess my environment with my coding agent.
@@ -483,13 +483,41 @@ Installations always need separate approval.
 CI changes always need separate approval.
 Enrollment and remote testing need separate approval.
 
-WDG-INV-02 also adds these coverage controls:
+WDG-INV-02 adds these coverage controls:
 
 - Feature-path scope for each recommended check.
 - A budget per collector, not one global budget only.
 - Aggregation that never suppresses later collector results.
 - Coverage profiles matched to each target kind.
 - Target-specific required controls per profile.
+
+`tools/environment.py` implements the entry point.
+It classifies machine type and workload role separately.
+It records evidence codes and confidence for each.
+It selects capabilities from a compact registry.
+It executes nothing without `--authorized`.
+Sentinel stays planned in the registry.
+No Sentinel implementation exists in this checkout.
+
+`tools/assessment.py` defines coverage profiles.
+Each profile names source controls and runtime controls.
+Source review supports source-level conclusions.
+Runtime controls need runtime or test evidence.
+Runtime gaps block `COMPLETE` status only.
+They do not invalidate source conclusions.
+
+Derive scanner manifests from raw scan artifacts.
+The derive mode binds revision and candidate inventory.
+Truncated inventories stay partial and truncated.
+Prepare receipt drafts with `--prepare-receipt`.
+A draft attests nothing by itself.
+The operator completes attestation in a separate channel.
+Separate operator attestation still qualifies records.
+
+References-only integrity counts missing digests.
+Root checks with missing digests are not `VERIFIED`.
+Their status is `DIGESTS_INCOMPLETE`.
+Completion stays blocked in both cases.
 
 Keep direct baseline commands in the README always.
 An operator can run each baseline without an agent.

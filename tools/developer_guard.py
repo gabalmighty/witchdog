@@ -185,8 +185,15 @@ def editor_findings(name: str, text: str) -> tuple[list[dict], str | None]:
     return items, "VS Code task count exceeds the inspection cap" if len(tasks) > 60 else None
 
 
-def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
-    """Inspect local worktree/index-backed names. No history or remote access."""
+def scan_repo(repo: Path, tracked_files: list[str] | None, *, max_findings: int = MAX_FINDINGS) -> dict:
+    """Inspect local worktree/index-backed names. No history or remote access.
+
+    ``max_findings`` is this collector's own budget. Attempts past the budget
+    are counted in ``omitted_findings``. They do not stop later checks here.
+    """
+    if type(max_findings) is not int or not 1 <= max_findings <= 5000:
+        raise ValueError("Developer guard finding budget outside supported range")
+    finding_budget = max_findings
     repo = Path(repo)
     entries = {x for x in (tracked_files or [])
                if isinstance(x, str) and allowed_path(x) and not BOUNDARY.sensitive_path(x)}
@@ -206,12 +213,22 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
     gaps = []
     if tracked_files is None:
         gaps.append("Tracked-path inventory unavailable")
+    omitted = 0
+    attempted = 0
+
+    def add_item(item):
+        nonlocal omitted, attempted
+        attempted += 1
+        if any(x["control"] == item["control"] and
+               x["evidence"] == item["evidence"] for x in findings):
+            return
+        if len(findings) >= finding_budget:
+            omitted += 1
+            return
+        findings.append(item)
+
     def add(code, p, why, *, risk="REVIEW", conf="PATTERN_CANDIDATE", line=None):
-        if len(findings) < MAX_FINDINGS:
-            item = finding(code, p, why, risk=risk, confidence=conf, line=line)
-            if not any(x["control"] == item["control"] and
-                       x["evidence"] == item["evidence"] for x in findings):
-                findings.append(item)
+        add_item(finding(code, p, why, risk=risk, confidence=conf, line=line))
 
     manifest = sorted(x for x in entries if x.rsplit("/", 1)[-1] == "package.json"
                       and "node_modules/" not in x)
@@ -248,7 +265,8 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
             continue
         checked += 1
         items, gap = editor_findings(name, text)
-        findings.extend(items[:MAX_FINDINGS - len(findings)])
+        for item in items:
+            add_item(item)
         if gap:
             gaps.append(gap)
 
@@ -341,12 +359,14 @@ def scan_repo(repo: Path, tracked_files: list[str] | None) -> dict:
                 "Exact published malicious npm release " + pkg + "@" + version +
                 " in lockfile; execution and installed artifact UNKNOWN", risk="HIGH",
                 conf="PUBLISHED_VERSION_MATCH")
-    if len(findings) >= MAX_FINDINGS:
+    if omitted:
         gaps.append("Finding limit reached; review is PARTIAL")
     return {
         "schema_version": 1, "version": VERSION,
         "status": "SUSPECTED" if findings else "UNKNOWN" if gaps else "NO_INDICATOR_IN_CHECKED_PATHS",
         "incomplete": bool(gaps),
+        "findings_attempted": attempted, "omitted_findings": omitted,
+        "finding_budget": finding_budget,
         "findings": [dict(item, provenance="WORKTREE") for item in findings],
         "checked_files": checked, "checked_npm_locks": checked_locks,
         "coverage_gaps": exclusions + sorted(set(gaps)), "network_requests": 0, "target_code_executed": False,

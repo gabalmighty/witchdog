@@ -15,8 +15,9 @@ MAX_REFS = 24  # Per branch namespace; neither consumes the other's ref cap.
 MAX_REF_FILES = 2048
 MAX_REF_BYTES = 512_000
 MAX_OBJECT_FILES = 50_000
-MAX_INDEX_BYTES = 2_000_000
-MAX_INDEX_ENTRIES = 10_000
+# Match the shared index boundary in scan_boundary.py. Cap hits stay gaps.
+MAX_INDEX_BYTES = 32_000_000
+MAX_INDEX_ENTRIES = 100_000
 MAX_UNREACHABLE = 100
 OID = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 REGULAR_BLOB = (b"100644", b"100755")

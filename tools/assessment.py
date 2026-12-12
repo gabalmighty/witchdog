@@ -78,6 +78,113 @@ LEVEL_KINDS = {
     "CONDITIONAL": {"SOURCE", "TEST", "RUNTIME"},
 }
 
+# Required coverage profiles by target kind and workload role.
+# Source controls support source-level conclusions. Runtime controls need
+# runtime or executed-test evidence. They block COMPLETE, not source review.
+COVERAGE_PROFILES = {
+    ("repository", "DEVELOPER"): {
+        "required_control_ids": ["B02", "B08", "D01", "D04", "D09", "D18", "D19", "E01", "F01", "F02"],
+        "source_control_ids": ["B02", "B08", "D01", "D04", "D09", "D18", "D19", "E01", "F01", "F02"],
+        "runtime_control_ids": [],
+    },
+    ("repository", "CI_CD"): {
+        "required_control_ids": ["A07", "B02", "B08", "D09", "E01", "F01", "F02", "F04"],
+        "source_control_ids": ["B02", "B08", "D09", "E01", "F01", "F02", "F04"],
+        "runtime_control_ids": ["A07"],
+    },
+    ("repository", "DEPLOYMENT"): {
+        "required_control_ids": ["A03", "B02", "E01", "F01", "F06"],
+        "source_control_ids": ["B02", "E01", "F01"],
+        "runtime_control_ids": ["A03", "F06"],
+    },
+    ("repository", "PRODUCTION"): {
+        "required_control_ids": ["A03", "A06", "B02", "E01", "F01", "F06"],
+        "source_control_ids": ["B02", "E01", "F01"],
+        "runtime_control_ids": ["A03", "A06", "F06"],
+    },
+    ("host", "DEVELOPER"): {
+        "required_control_ids": ["A01", "A07", "C01", "C05", "C06", "F02", "M01", "M02"],
+        "source_control_ids": ["F02", "M01", "M02"],
+        "runtime_control_ids": ["A01", "A07", "C01", "C05", "C06"],
+    },
+    ("host", "PRODUCTION"): {
+        "required_control_ids": ["A01", "A02", "A03", "A05", "A07", "C01", "C05", "C08"],
+        "source_control_ids": [],
+        "runtime_control_ids": ["A01", "A02", "A03", "A05", "A07", "C01", "C05", "C08"],
+    },
+    ("host", "DEPLOYMENT"): {
+        "required_control_ids": ["A01", "A02", "A03", "A07", "C01", "C05", "C08"],
+        "source_control_ids": [],
+        "runtime_control_ids": ["A01", "A02", "A03", "A07", "C01", "C05", "C08"],
+    },
+    ("host", "CI_CD"): {
+        "required_control_ids": ["A01", "A07", "C01", "C06", "F04"],
+        "source_control_ids": ["F04"],
+        "runtime_control_ids": ["A01", "A07", "C01", "C06"],
+    },
+    ("web_application", "DEVELOPER"): {
+        "required_control_ids": ["A02", "D01", "D04", "D08", "D09", "E04"],
+        "source_control_ids": ["D01", "D04", "D08", "D09"],
+        "runtime_control_ids": ["A02", "E04"],
+    },
+    ("web_application", "PRODUCTION"): {
+        "required_control_ids": ["A02", "D01", "D04", "D08", "D09", "E04"],
+        "source_control_ids": ["D01", "D04", "D08", "D09"],
+        "runtime_control_ids": ["A02", "E04"],
+    },
+    ("pull_request", "DEVELOPER"): {
+        "required_control_ids": ["B02", "D09", "E01", "F02", "F04", "F05"],
+        "source_control_ids": ["B02", "D09", "E01", "F02", "F04", "F05"],
+        "runtime_control_ids": [],
+    },
+    ("pull_request", "CI_CD"): {
+        "required_control_ids": ["B02", "D09", "E01", "F02", "F04", "F05"],
+        "source_control_ids": ["B02", "D09", "E01", "F02", "F04", "F05"],
+        "runtime_control_ids": [],
+    },
+}
+
+ROLE_ALIASES = {
+    "developer": "DEVELOPER", "dev": "DEVELOPER",
+    "ci": "CI_CD", "ci_cd": "CI_CD", "ci/cd": "CI_CD",
+    "deployment": "DEPLOYMENT", "deployed": "DEPLOYMENT",
+    "production": "PRODUCTION", "prod": "PRODUCTION",
+    "mixed": "MIXED", "unknown": "UNKNOWN",
+}
+
+
+def required_controls_for(target_kind, workload_role=None):
+    """Return the coverage profile for one target kind and workload role.
+
+    MIXED and UNKNOWN roles preserve uncertainty. They use the widest
+    source profile for the target kind. Their status stays visible in the
+    assessment record. Profiles name controls only. Evidence decides status.
+    """
+    role = ROLE_ALIASES.get(str(workload_role or "unknown").strip().casefold(), "UNKNOWN")
+    kind = str(target_kind or "")
+    if kind not in TARGET_KINDS:
+        fail("INVALID_TARGET_KIND")
+    key = (kind, role)
+    profile = COVERAGE_PROFILES.get(key)
+    uncertain = False
+    if profile is None:
+        uncertain = role in ("MIXED", "UNKNOWN")
+        fallback_role = {
+            "repository": "DEVELOPER", "host": "PRODUCTION",
+            "web_application": "PRODUCTION", "pull_request": "DEVELOPER",
+        }[kind]
+        profile = COVERAGE_PROFILES[(kind, fallback_role)]
+    return {
+        "target_kind": kind,
+        "workload_role": role,
+        "required_control_ids": list(profile["required_control_ids"]),
+        "source_control_ids": list(profile["source_control_ids"]),
+        "runtime_control_ids": list(profile["runtime_control_ids"]),
+        "role_uncertain": uncertain,
+        "note": "Source review and runtime verification are separate. "
+                "Runtime controls need runtime or test evidence for COMPLETE.",
+    }
+
 TOP_KEYS_V1 = {
     "schema_version", "assessment_id", "mode", "status", "publication",
     "target", "scope", "phases", "application_model", "coverage",
@@ -483,9 +590,13 @@ def check_evidence_root(index: dict, root: Path, revision: str,
         scanner_entry = index[collection["scanner_evidence_id"]]
         scanner_rel, _line = split_evidence_ref(scanner_entry["ref"])
         _check_scanner_manifest(cache[scanner_rel], collection, revision)
+    missing = sum(1 for entry in index.values() if entry.get("sha256") is None)
     return {
-        "status": "VERIFIED",
+        # Files were read and secret-checked. Without every digest, the
+        # root check is not a verified digest binding.
+        "status": "DIGESTS_INCOMPLETE" if missing else "VERIFIED",
         "root_checked": True,
+        "missing_digests": missing,
         "evidence_count": len(index),
         "unique_files": len(cache),
         "total_bytes": total_bytes,
@@ -516,6 +627,124 @@ def assessment_digest(doc) -> str:
 def collection_digest(collection) -> str:
     canonical = json.dumps(collection, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+MAX_SCAN_BYTES = 32_000_000
+
+
+def derive_scanner_manifest(scan_doc, source_revision, repo_index=0):
+    """Derive one scanner manifest from a raw Witch Dog scan document.
+
+    The operator supplies ``source_revision``. It must match the revision
+    in the scan when the scan records a concrete one. Candidate identifiers
+    are deterministic in finding order. The assessment schema bounds the
+    stored inventory at 200 entries. Totals and omissions stay explicit.
+    A truncated inventory or an incomplete scan maps to PARTIAL status.
+    """
+    if not isinstance(scan_doc, dict):
+        fail("SCANNER_MANIFEST_INVALID")
+    short_str(source_revision, 128)
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", source_revision):
+        fail("INVALID_SOURCE_REVISION")
+    repos = scan_doc.get("repos")
+    if not isinstance(repos, list) or not repos:
+        fail("SCANNER_MANIFEST_INVALID")
+    if type(repo_index) is not int or not 0 <= repo_index < len(repos):
+        fail("SCANNER_MANIFEST_INVALID")
+    repo = repos[repo_index]
+    if not isinstance(repo, dict) or not isinstance(repo.get("findings"), list):
+        fail("SCANNER_MANIFEST_INVALID")
+    scan_revision = repo.get("source_revision")
+    if isinstance(scan_revision, str) and scan_revision not in ("", "UNKNOWN"):
+        if scan_revision != source_revision:
+            fail("SCANNER_REVISION_MISMATCH")
+    gaps = []
+    if isinstance(repo.get("coverage_gaps"), list):
+        gaps.extend(str(g)[:300] for g in repo["coverage_gaps"] if isinstance(g, str))
+    collection = repo.get("collection") if isinstance(repo.get("collection"), dict) else {}
+    omitted = collection.get("omitted", 0)
+    if type(omitted) is not int or omitted < 0:
+        omitted = 0
+    total = len(repo["findings"])
+    truncated = bool(collection.get("truncated")) or omitted > 0
+    candidates = []
+    for number in range(1, total + 1):
+        candidates.append(f"SCAN-{number:04d}")
+    stored = candidates[:MAX_ITEMS]
+    if len(candidates) > MAX_ITEMS:
+        truncated = True
+    if scan_doc.get("status") in ("PARTIAL", "FAILED") or gaps or truncated:
+        status = "PARTIAL"
+    elif scan_doc.get("status") == "COLLECTED":
+        status = "COMPLETE"
+    else:
+        status = "PARTIAL"
+    return {
+        "candidate_ids": stored,
+        "source_revision": source_revision,
+        "status": status,
+        "total_candidates": total,
+        "omitted_candidates": max(0, total - len(stored)) + omitted,
+        "truncated": truncated,
+        "coverage_gaps": gaps,
+        "candidates_truncated_reason": (
+            "Assessment inventory is bounded; omitted candidates are counted."
+            if truncated else ""),
+    }
+
+
+def prepare_receipt_draft(doc, index):
+    """Build an unsigned receipt draft. It attests nothing by itself.
+
+    The operator reviews the draft outside agent control. Only then does
+    the operator set the decision and attestor reference in that separate
+    channel. This tool never writes an ATTESTED decision.
+    """
+    collection = doc.get("collection") if isinstance(doc, dict) else None
+    if collection is None:
+        fail("MISSING_FIELD")
+    if any(entry.get("sha256") is None for entry in index.values()):
+        fail("EVIDENCE_DIGEST_MISSING")
+    target = doc.get("target") or {}
+    return {
+        "receipt_version": 1,
+        "assessment_id": doc.get("assessment_id"),
+        "target_reference": target.get("reference"),
+        "source_revision": target.get("source_revision"),
+        "scanner_sha256": collection.get("scanner_sha256"),
+        "collection_sha256": collection_digest(collection),
+        "evidence_digest": evidence_digest(index),
+        "assessment_sha256": assessment_digest(doc),
+        "attestor_ref": "OPERATOR_TO_COMPLETE",
+        "decision": "DRAFT_NOT_ATTESTED",
+    }
+
+
+def _write_new_json(path: Path, doc) -> None:
+    """Write one new JSON file. Existing files are never overwritten."""
+    module = boundary()
+    target = module.local_path(Path(os.path.abspath(path)))
+    parent = target.parent
+    info = module.directory_chain(parent)
+    if not os.path.samestat(info, module.directory_chain(parent)):
+        fail("OUTPUT_UNSAFE")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        with os.fdopen(os.open(target, flags, 0o600), "w", encoding="utf-8",
+                       newline="\n") as stream:
+            stream.write(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+    except FileExistsError:
+        fail("OUTPUT_EXISTS")
+
+
+def _receipt_inside_root(receipt_path, root_path) -> bool:
+    receipt_real = Path(os.path.realpath(receipt_path))
+    root_real = Path(os.path.realpath(root_path))
+    try:
+        common = os.path.commonpath([str(root_real), str(receipt_real)])
+    except ValueError:
+        return False
+    return os.path.normcase(common) == os.path.normcase(str(root_real))
 
 
 def load_operator_receipt(path: Path, doc, index, collection, target) -> dict:
@@ -688,6 +917,8 @@ def validate(doc, evidence_root: Path | None = None,
         integrity = {
             "status": "REFERENCES_ONLY",
             "root_checked": False,
+            "missing_digests": sum(
+                1 for entry in index.values() if entry.get("sha256") is None),
             "evidence_count": len(index),
             "unique_files": 0,
             "total_bytes": 0,
@@ -1056,7 +1287,7 @@ def validate(doc, evidence_root: Path | None = None,
         "completion_kind": COMPLETION_KINDS[mode],
         "assurance": (
             "STRUCTURE_AND_EVIDENCE_INTEGRITY_VALIDATED_NOT_INDEPENDENT_PROOF"
-            if evidence_root is not None else
+            if integrity.get("status") == "VERIFIED" else
             "STRUCTURE_VALIDATED_REFERENCES_ONLY_NOT_INDEPENDENT_PROOF"),
         "authority_granted": False,
         "counts": {
@@ -1239,10 +1470,36 @@ def _hold(reason, result=None):
     return 2
 
 
+def _load_json_file(path: Path, limit: int):
+    data = read_bounded(path, limit) if limit <= MAX_ASSESSMENT_BYTES else _read_large_scan(path, limit)
+    try:
+        return json.loads(data.decode("utf-8"), object_pairs_hook=unique_keys,
+                          parse_constant=bad_constant)
+    except AssessmentError:
+        raise
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        fail("INVALID_JSON")
+
+
+def _read_large_scan(path: Path, limit: int) -> bytes:
+    module = boundary()
+    try:
+        target = module.local_path(Path(os.path.abspath(path)))
+        module.directory_chain(target.parent)
+        data = module.regular_file(target, limit)
+    except FileNotFoundError:
+        fail("FILE_MISSING_OR_LINKED")
+    except (ValueError, OSError, RuntimeError):
+        fail("FILE_MISSING_OR_LINKED")
+    if not data:
+        fail("FILE_EMPTY_OR_OVERSIZED")
+    return data
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="Validate a Witch Dog assessment record (no authority granted)")
-    parser.add_argument("--assessment", type=Path, required=True)
+    parser.add_argument("--assessment", type=Path)
     parser.add_argument("--evidence-root", type=Path)
     parser.add_argument(
         "--operator-receipt", type=Path,
@@ -1250,8 +1507,65 @@ def main(argv=None) -> int:
     parser.add_argument("--require-agentic", action="store_true",
                         help="Fail unless the record is operator-attested as a "
                              "completed agentic assessment")
+    parser.add_argument("--derive-manifest", type=Path, metavar="SCAN_JSON",
+                        help="Derive a scanner manifest from a raw scan.json file")
+    parser.add_argument("--source-revision",
+                        help="Operator-supplied revision for --derive-manifest")
+    parser.add_argument("--repo-index", type=int, default=0,
+                        help="Repository index in the scan (default 0)")
+    parser.add_argument("--out", type=Path,
+                        help="New output file for manifest or receipt draft")
+    parser.add_argument("--prepare-receipt", action="store_true",
+                        help="Write an unsigned receipt draft for operator review")
+    parser.add_argument("--coverage-profile", action="store_true",
+                        help="Print the required coverage profile and exit")
+    parser.add_argument("--target-kind", choices=sorted(TARGET_KINDS),
+                        help="Target kind for --coverage-profile")
+    parser.add_argument("--workload-role",
+                        help="Workload role for --coverage-profile")
     args = parser.parse_args(argv)
     try:
+        if args.coverage_profile:
+            if not args.target_kind:
+                return _hold("INVALID_TARGET_KIND")
+            print(json.dumps(required_controls_for(args.target_kind, args.workload_role),
+                             sort_keys=True))
+            return 0
+        modes = sum(bool(x) for x in (args.derive_manifest, args.prepare_receipt))
+        if modes > 1 or (modes and args.require_agentic) or (modes and args.operator_receipt):
+            return _hold("INVALID_INPUT")
+        if args.derive_manifest:
+            if not args.source_revision or args.out is None:
+                return _hold("INVALID_INPUT")
+            scan_doc = _load_json_file(args.derive_manifest, MAX_SCAN_BYTES)
+            manifest = derive_scanner_manifest(scan_doc, args.source_revision, args.repo_index)
+            _write_new_json(args.out, manifest)
+            print(json.dumps({"status": "MANIFEST_WRITTEN", "truncated": manifest["truncated"],
+                              "candidates": len(manifest["candidate_ids"]),
+                              "total_candidates": manifest["total_candidates"]},
+                             sort_keys=True))
+            return 0
+        if args.assessment is None:
+            return _hold("INVALID_INPUT")
+        if args.prepare_receipt:
+            if args.evidence_root is None or args.out is None:
+                return _hold("INVALID_INPUT")
+            if _receipt_inside_root(args.out, args.evidence_root):
+                return _hold("RECEIPT_INSIDE_EVIDENCE_ROOT")
+            doc = _load_json_file(args.assessment, MAX_ASSESSMENT_BYTES)
+            if not isinstance(doc, dict):
+                fail("DOCUMENT_NOT_OBJECT")
+            # Validate structure first. No receipt is supplied in this mode.
+            validate(doc, args.evidence_root)
+            index = load_evidence(doc)
+            draft = prepare_receipt_draft(doc, index)
+            _write_new_json(args.out, draft)
+            print(json.dumps({
+                "status": "DRAFT_NOT_ATTESTED",
+                "note": "Operator must review outside agent control, then set "
+                        "attestor_ref and decision ATTESTED in that channel.",
+            }, sort_keys=True))
+            return 0
         result = validate_file(args.assessment, args.evidence_root,
                                args.operator_receipt)
         if args.require_agentic and not result["agentic_completion_criteria_met"]:
