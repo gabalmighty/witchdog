@@ -587,6 +587,7 @@ class Inv02RRegressionTests(unittest.TestCase):
                              by_id(doc["capabilities"], "host_inventory")["execution_status"])
             self.assertEqual("EXECUTED",
                              by_id(doc["capabilities"], "host_baseline")["execution_status"])
+            self.assertIn("runtime_evidence", result["recommended_ids"])
 
     def test_repository_only_run_never_passes_host_inventory_to_scan(self):
         doc = select({"APP_ENV": "production"}, {"machine_vm": True},
@@ -753,6 +754,34 @@ class Inv02RRegressionTests(unittest.TestCase):
             "on:\n  pull_request:\njobs:\n  x:\n    steps:\n"
             f"      - uses: actions/checkout@v4 # gabalmighty/witchdog@{sha}\n")
         self.assertEqual("FILENAME_ONLY", uses_comment[0])
+
+    def test_workflow_parser_requires_exact_tokens(self):
+        sha = "a" * 40
+        trigger = "on:\n  pull_request:\njobs:\n  x:\n    steps:\n"
+        for suffix in ("+evil", "%evil", "=evil", "@evil", "#evil", "-evil", ".evil"):
+            with self.subTest(suffix=suffix):
+                status, codes = environment._workflow_evidence_text(
+                    trigger + f"      - uses: gabalmighty/witchdog@{sha}{suffix}\n")
+                self.assertNotIn("pinned_action_sha_present", codes)
+                self.assertEqual("PRESENT_UNPINNED", status)
+        for label, text in (
+                ("unspaced", f"on: pull_request#coverage\njobs:\n  x:\n    steps:\n"
+                 f"      - uses: gabalmighty/witchdog@{sha}\n"),
+                ("flow", f"on: [push]#pull_request\njobs:\n  x:\n    steps:\n"
+                 f"      - uses: gabalmighty/witchdog@{sha}\n"),
+                ("apostrophe", "on:\n  push:\n    branches: [don't]  # pull_request x\n"
+                 f"jobs:\n  x:\n    steps:\n      - uses: gabalmighty/witchdog@{sha}\n"),
+                ("branch-name", "on:\n  push:\n    branches: [pull_request]\n"
+                 f"jobs:\n  x:\n    steps:\n      - uses: gabalmighty/witchdog@{sha}\n")):
+            with self.subTest(label=label):
+                status, codes = environment._workflow_evidence_text(text)
+                self.assertNotIn("pull_request_trigger_present", codes)
+                self.assertIn("pinned_action_sha_present", codes)
+                self.assertEqual("PRESENT_UNPINNED", status)
+                actions = " ".join(environment._pr_workflow_actions(
+                    {"status": status, "evidence": codes}))
+                self.assertIn("pull_request trigger was not verified", actions)
+                self.assertNotIn("not verified as pinned", actions)
 
     def test_final_status_uses_actual_accounting(self):
         clean = {"scan_error": None, "ran_scan": True, "scan_exit_code": 0,

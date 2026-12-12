@@ -559,8 +559,7 @@ def _load_witchdog():
 
 
 PR_WORKFLOW_REL = ".github/workflows/witchdog-review.yml"
-_PR_PINNED_ACTION = re.compile(r"gabalmighty/witchdog@[0-9a-fA-F]{40}(?![0-9A-Za-z._/-])")
-_PR_ACTION_REF = re.compile(r"witchdog@[^\s#]+")
+_PR_PINNED_TOKEN = re.compile(r"gabalmighty/witchdog@[0-9a-fA-F]{40}")
 _PR_TOOL_REF = re.compile(r"pr_review\.py\b")
 
 
@@ -568,17 +567,20 @@ def _workflow_evidence_text(text):
     """Evidence codes for one bounded workflow file. Content is not recorded.
 
     Only active configuration lines count. Comment lines never count. The
-    pin must sit on a ``uses:`` line. The trigger must sit in the ``on:``
-    block, inline or as a nested key. Inline comments never count.
+    pin must be the complete ``uses:`` token. The trigger must be an exact
+    event token in the ``on:`` block, inline or as a nested key.
     """
 
     def strip_comment(line):
+        # A quote opens only at a scalar start. An apostrophe inside a
+        # plain scalar (for example don't) never opens a quoted string.
         quote = None
         for index, char in enumerate(line):
             if quote:
                 if char == quote:
                     quote = None
-            elif char in ("'", '"'):
+            elif char in ("'", '"') and (
+                    index == 0 or line[index - 1] in " \t[:,{-"):
                 quote = char
             elif char == "#" and (index == 0 or line[index - 1] in " \t"):
                 return line[:index].rstrip()
@@ -587,13 +589,26 @@ def _workflow_evidence_text(text):
     active = [strip_comment(line) for line in text.splitlines()]
     active = [line for line in active if line.strip()]
 
-    def is_uses_line(line):
+    def uses_token(line):
         stripped = line.lstrip()
         if stripped.startswith("- "):
             stripped = stripped[2:].lstrip()
-        return stripped.startswith("uses:")
+        if not stripped.startswith("uses:"):
+            return None
+        rest = stripped[len("uses:"):].strip()
+        if not rest:
+            return ""
+        token = rest.split()[0]
+        return token.strip("\"'")
 
-    uses_lines = [line for line in active if is_uses_line(line)]
+    uses_tokens = [token for token in (uses_token(line) for line in active)
+                   if token is not None]
+    pinned = any(_PR_PINNED_TOKEN.fullmatch(token or "") for token in uses_tokens)
+
+    def event_tokens(fragment):
+        return [token.strip("\"'")
+                for token in re.split(r"[\s,\[\]{}:]+", fragment) if token]
+
     trigger_present = False
     in_on_block = False
     for line in active:
@@ -601,20 +616,24 @@ def _workflow_evidence_text(text):
         if not line[:1].isspace():
             if re.match(r"^[\"']?on[\"']?\s*:", stripped):
                 rest = stripped.split(":", 1)[1].strip()
-                if re.search(r"\bpull_request\b", rest):
+                if "pull_request" in event_tokens(rest):
                     trigger_present = True
                 in_on_block = not rest
                 continue
             in_on_block = False
-        elif in_on_block and re.search(r"\bpull_request\b", line):
-            trigger_present = True
+        elif in_on_block:
+            # Key position only. A value such as a branch name that merely
+            # contains the event word does not establish the trigger.
+            candidate = stripped[2:].strip() if stripped.startswith("- ") else stripped
+            head = event_tokens(candidate)
+            if head and head[0] == "pull_request":
+                trigger_present = True
     codes = []
     if trigger_present:
         codes.append("pull_request_trigger_present")
-    pinned = any(_PR_PINNED_ACTION.search(line) for line in uses_lines)
     if pinned:
         codes.append("pinned_action_sha_present")
-    elif any(_PR_ACTION_REF.search(line) for line in uses_lines):
+    elif any("witchdog@" in token for token in uses_tokens):
         codes.append("witchdog_action_reference_present")
     if any(_PR_TOOL_REF.search(line) for line in active):
         codes.append("pr_review_tool_reference_present")
@@ -823,6 +842,11 @@ def run_execution(selected, *, root, output_dir, features=None, dependency_db=No
     for entry in selected:
         cid = entry["id"]
         if entry["selection"] != "SELECTED":
+            # The deferred runtime recommendation is accounted even though
+            # no runtime collector is selected for local execution.
+            if cid == "runtime_evidence" and entry.get(
+                    "execution_status") == "RECOMMENDED_NOT_EXECUTED":
+                recommended_ids.append(cid)
             continue
         if ran_kind == "repository" and cid in scan_ids:
             if cid == "git_provenance" and not git_provenance:
@@ -1014,6 +1038,20 @@ PR_WORKFLOW_ACTIONS = {
 }
 
 
+def _pr_workflow_actions(evidence):
+    """Recommendation text derived from the recorded evidence codes."""
+    evidence = evidence or {}
+    if (evidence.get("status") == "PRESENT_UNPINNED"
+            and "pinned_action_sha_present" in (evidence.get("evidence") or [])):
+        return [
+            "Pinned pull request review workflow reference is present, but a "
+            "pull_request trigger was not verified. Publication still needs "
+            "separate approval."]
+    return list(PR_WORKFLOW_ACTIONS.get(
+        evidence.get("status", "NOT_INSPECTED"),
+        PR_WORKFLOW_ACTIONS["NOT_INSPECTED"]))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Classify this environment and select Witch Dog checks")
     parser.add_argument("--version", action="version", version=VERSION)
@@ -1132,9 +1170,8 @@ def main(argv=None):
                         evidence = _pr_workflow_evidence(
                             effective_root, witchdog, features=args.feature)
                         doc["pr_workflow_evidence"] = evidence
-                        entry["recommended_additional_actions"] = list(
-                            PR_WORKFLOW_ACTIONS.get(
-                                evidence["status"], PR_WORKFLOW_ACTIONS["NOT_INSPECTED"]))
+                        entry["recommended_additional_actions"] = (
+                            _pr_workflow_actions(evidence))
                         entry["reason"] += (
                             " Workflow evidence: " + evidence["status"] + ".")
                         break
@@ -1163,7 +1200,11 @@ def main(argv=None):
                     e["id"] for e in doc["capabilities"]
                     if e["selection"] == "SELECTED" and e["id"] in EXECUTABLE_IDS],
                 "gapped_ids": [],
-                "executed_ids": [], "recommended_ids": [],
+                "executed_ids": [],
+                "recommended_ids": [
+                    e["id"] for e in doc["capabilities"]
+                    if e["id"] == "runtime_evidence"
+                    and e.get("execution_status") == "RECOMMENDED_NOT_EXECUTED"],
                 "gaps": ["No authorization was supplied; no target collection ran."],
             }
             doc["execution_result"] = execution
