@@ -590,16 +590,17 @@ def _workflow_evidence_text(text):
     active = [line for line in active if line.strip()]
 
     def uses_token(line):
+        # The complete scalar after uses: must be the pin. Trailing extra
+        # words make the value invalid as a uses reference, never pinned.
         stripped = line.lstrip()
         if stripped.startswith("- "):
             stripped = stripped[2:].lstrip()
         if not stripped.startswith("uses:"):
             return None
         rest = stripped[len("uses:"):].strip()
-        if not rest:
-            return ""
-        token = rest.split()[0]
-        return token.strip("\"'")
+        if len(rest) >= 2 and rest[0] == rest[-1] and rest[0] in ("'", '"'):
+            return rest[1:-1]
+        return rest
 
     uses_tokens = [token for token in (uses_token(line) for line in active)
                    if token is not None]
@@ -609,25 +610,40 @@ def _workflow_evidence_text(text):
         return [token.strip("\"'")
                 for token in re.split(r"[\s,\[\]{}:]+", fragment) if token]
 
+    def is_event_candidate(candidate):
+        # Key position only, at the immediate child level of on:.
+        head = event_tokens(candidate)
+        return bool(head) and head[0] == "pull_request"
+
     trigger_present = False
     in_on_block = False
+    child_indent = None
     for line in active:
         stripped = line.strip()
+        indent = len(line) - len(line.lstrip())
         if not line[:1].isspace():
+            if in_on_block and stripped.startswith("- "):
+                if is_event_candidate(stripped[2:].strip()):
+                    trigger_present = True
+                continue
             if re.match(r"^[\"']?on[\"']?\s*:", stripped):
                 rest = stripped.split(":", 1)[1].strip()
                 if "pull_request" in event_tokens(rest):
                     trigger_present = True
                 in_on_block = not rest
+                child_indent = None
                 continue
             in_on_block = False
+            child_indent = None
         elif in_on_block:
-            # Key position only. A value such as a branch name that merely
-            # contains the event word does not establish the trigger.
-            candidate = stripped[2:].strip() if stripped.startswith("- ") else stripped
-            head = event_tokens(candidate)
-            if head and head[0] == "pull_request":
-                trigger_present = True
+            # Only immediate children of on: establish the trigger. Deeper
+            # keys and values (branches, inputs, options) never do.
+            if child_indent is None:
+                child_indent = indent
+            if indent == child_indent:
+                candidate = stripped[2:].strip() if stripped.startswith("- ") else stripped
+                if is_event_candidate(candidate):
+                    trigger_present = True
     codes = []
     if trigger_present:
         codes.append("pull_request_trigger_present")

@@ -783,6 +783,47 @@ class Inv02RRegressionTests(unittest.TestCase):
                 self.assertIn("pull_request trigger was not verified", actions)
                 self.assertNotIn("not verified as pinned", actions)
 
+    def test_workflow_parser_depth_and_complete_uses_scalar(self):
+        sha = "a" * 40
+        pinned_step = f"      - uses: gabalmighty/witchdog@{sha}\n"
+        nested_cases = [
+            ("branch-list", "on:\n  push:\n    branches:\n      - pull_request\n"),
+            ("dispatch-input-key",
+             "on:\n  workflow_dispatch:\n    inputs:\n      pull_request:\n"
+             "        description: note\n"),
+            ("dispatch-option",
+             "on:\n  workflow_dispatch:\n    inputs:\n      target:\n"
+             "        options:\n          - pull_request\n"),
+            ("quoted-text", "on:\n  workflow_dispatch:\n    inputs:\n"
+             "      - 'pull_request event'\n"),
+        ]
+        for label, prefix in nested_cases:
+            with self.subTest(label=label):
+                status, codes = environment._workflow_evidence_text(
+                    prefix + "jobs:\n  x:\n    steps:\n" + pinned_step)
+                self.assertNotIn("pull_request_trigger_present", codes)
+                self.assertIn("pinned_action_sha_present", codes)
+                self.assertEqual("PRESENT_UNPINNED", status)
+        controls = [
+            "on:\n  - push\n  - pull_request\n",
+            "on:\n- push\n- pull_request\n",
+        ]
+        for prefix in controls:
+            status, codes = environment._workflow_evidence_text(
+                prefix + "jobs:\n  x:\n    steps:\n" + pinned_step)
+            self.assertEqual("VERIFIED_PINNED", status)
+            self.assertIn("pull_request_trigger_present", codes)
+        invalid_uses = [
+            f"      - uses: gabalmighty/witchdog@{sha} extra\n",
+            f"      - uses: \"gabalmighty/witchdog@{sha} # not a comment\"\n",
+            f"      - uses: \"gabalmighty/witchdog@{sha}\" extra\n",
+        ]
+        for line in invalid_uses:
+            status, codes = environment._workflow_evidence_text(
+                "on:\n  pull_request:\njobs:\n  x:\n    steps:\n" + line)
+            self.assertNotIn("pinned_action_sha_present", codes)
+            self.assertNotEqual("VERIFIED_PINNED", status)
+
     def test_final_status_uses_actual_accounting(self):
         clean = {"scan_error": None, "ran_scan": True, "scan_exit_code": 0,
                  "scan_status": "COLLECTED", "held_ids": [], "gapped_ids": [],
