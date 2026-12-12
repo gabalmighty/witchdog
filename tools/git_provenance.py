@@ -244,7 +244,17 @@ def check_blob(git, guard, path, oid, mode, source, result, cache):
         raise Unavailable(gap)
 
 
-def check_tip(git, guard, tip, result, trees, blobs):
+def _selected_editor_paths(guard, feature_paths):
+    paths = list(guard.EDITOR_PATHS)
+    if feature_paths is None:
+        return paths
+    helper = getattr(guard, "_in_feature_scope", None)
+    if helper is None:
+        return paths
+    return [name for name in paths if helper(name, feature_paths)]
+
+
+def check_tip(git, guard, tip, result, trees, blobs, editor_paths=None):
     oid = tip["tip_id"]
     if oid not in trees:
         trees[oid] = (None, None)
@@ -255,7 +265,9 @@ def check_tip(git, guard, tip, result, trees, blobs):
         tip["tip_type"] = kind
         trees[oid] = (kind, None)
         if kind == "commit":
-            raw = git.run(("ls-tree", "-z", "--full-tree", oid, "--", *guard.EDITOR_PATHS), 4096)
+            selected = tuple(editor_paths if editor_paths is not None else guard.EDITOR_PATHS)
+            raw = git.run(("ls-tree", "-z", "--full-tree", oid, "--", *selected), 4096) \
+                if selected else b""
             trees[oid] = (kind, raw)
     kind, raw = trees[oid]
     tip["tip_type"] = kind
@@ -266,12 +278,13 @@ def check_tip(git, guard, tip, result, trees, blobs):
         fields, path = row.split(b"\t", 1)
         mode, item_type, item_oid = fields.split()
         name = path.decode("utf-8")
-        if name in candidates or name not in guard.EDITOR_PATHS or not OID.fullmatch(item_oid):
+        allowed_paths = editor_paths if editor_paths is not None else guard.EDITOR_PATHS
+        if name in candidates or name not in allowed_paths or not OID.fullmatch(item_oid):
             raise Unavailable("Invalid selected editor path in Git tree")
         candidates[name] = (mode, item_type, item_oid)
     source = {name: tip[name] for name in ("provenance", "ref", "tip_id", "tip_type")}
     gaps = []
-    for name in guard.EDITOR_PATHS:
+    for name in (editor_paths if editor_paths is not None else guard.EDITOR_PATHS):
         if name not in candidates:
             continue
         mode, item_type, item_oid = candidates[name]
@@ -284,7 +297,7 @@ def check_tip(git, guard, tip, result, trees, blobs):
     return gaps
 
 
-def inspect_tips(git, guard, head, report, trees, blobs):
+def inspect_tips(git, guard, head, report, trees, blobs, editor_paths=None):
     namespaces = (("BRANCH_HEAD", "refs/heads/"), ("REMOTE_TRACKING", "refs/remotes/"))
     for provenance, namespace in namespaces + (("DETACHED_HEAD", None),):
         coverage = report["coverage"][provenance]
@@ -311,7 +324,7 @@ def inspect_tips(git, guard, head, report, trees, blobs):
                        "tip_id": oid.decode("ascii"), "tip_type": None, "status": "UNKNOWN"}
                 report["tips"].append(tip)
                 try:
-                    gaps = check_tip(git, guard, tip, report, trees, blobs)
+                    gaps = check_tip(git, guard, tip, report, trees, blobs, editor_paths)
                     tip["status"] = "PARTIAL" if gaps else "TESTED"
                 except (Unavailable, ValueError) as exc:
                     gaps = [str(exc) if isinstance(exc, Unavailable) else "Invalid Git tip metadata"]
@@ -347,8 +360,13 @@ def unreachable(git, report, incomplete):
         scope["gaps"].append("Git object reachability check did not complete")
 
 
-def inspect(repo, guard, scope=None):
-    """Return Git provenance and the index names used by the worktree scanner."""
+def inspect(repo, guard, scope=None, *, feature_paths=None):
+    """Return Git provenance and the index names used by the worktree scanner.
+
+    ``feature_paths`` limits selected editor blobs to approved features.
+    Index names are still listed for the caller's scoped collection.
+    """
+    editor_paths = _selected_editor_paths(guard, feature_paths)
     local_scopes = ("BRANCH_HEAD", "REMOTE_TRACKING", "DETACHED_HEAD", "INDEX", "UNREACHABLE_OBJECT")
     coverage = {name: {"status": "UNKNOWN", "gaps": []} for name in local_scopes}
     for name in ("BRANCH_HEAD", "REMOTE_TRACKING"):
@@ -380,9 +398,9 @@ def inspect(repo, guard, scope=None):
                 files = sorted({path.decode("utf-8", "replace") for _, _, _, path in entries})
             except (Unavailable, OSError, ValueError):
                 index["gaps"].append("Git index unavailable or exceeds a cap")
-            inspect_tips(git, guard, head, report, {}, blobs)
+            inspect_tips(git, guard, head, report, {}, blobs, editor_paths)
             if files is not None:
-                selected_paths = {name.encode(): name for name in guard.EDITOR_PATHS}
+                selected_paths = {name.encode(): name for name in editor_paths}
                 for mode, oid, stage, path in entries:
                     if path in selected_paths:
                         try:

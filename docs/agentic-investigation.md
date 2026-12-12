@@ -505,6 +505,12 @@ Source review supports source-level conclusions.
 Runtime controls need runtime or test evidence.
 Runtime gaps block `COMPLETE` status only.
 They do not invalidate source conclusions.
+Record `workload_role` in the collection block.
+A recorded role binds the declared required controls.
+An under-declared profile fails structural validation.
+Mixed and unknown recorded roles block completion.
+Legacy records without a role keep declared profiles.
+Their profile stays bound by the operator receipt.
 
 Derive scanner manifests from raw scan artifacts.
 The derive mode binds revision and candidate inventory.

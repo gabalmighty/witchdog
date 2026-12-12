@@ -160,20 +160,28 @@ def required_controls_for(target_kind, workload_role=None):
     source profile for the target kind. Their status stays visible in the
     assessment record. Profiles name controls only. Evidence decides status.
     """
-    role = ROLE_ALIASES.get(str(workload_role or "unknown").strip().casefold(), "UNKNOWN")
+    raw_role = str(workload_role).strip().casefold() if workload_role else "unknown"
+    if raw_role not in ROLE_ALIASES:
+        fail("INVALID_WORKLOAD_ROLE")
+    role = ROLE_ALIASES[raw_role]
     kind = str(target_kind or "")
     if kind not in TARGET_KINDS:
         fail("INVALID_TARGET_KIND")
     key = (kind, role)
     profile = COVERAGE_PROFILES.get(key)
-    uncertain = False
+    uncertain = role in ("MIXED", "UNKNOWN")
     if profile is None:
-        uncertain = role in ("MIXED", "UNKNOWN")
-        fallback_role = {
-            "repository": "DEVELOPER", "host": "PRODUCTION",
-            "web_application": "PRODUCTION", "pull_request": "DEVELOPER",
-        }[kind]
-        profile = COVERAGE_PROFILES[(kind, fallback_role)]
+        # No exact profile. Use the widest union for this kind, visibly
+        # uncertain. A silent single-role fallback would overclaim.
+        uncertain = True
+        union = {"required_control_ids": set(), "source_control_ids": set(),
+                 "runtime_control_ids": set()}
+        for (profile_kind, _role), candidate in COVERAGE_PROFILES.items():
+            if profile_kind != kind:
+                continue
+            for field in union:
+                union[field].update(candidate[field])
+        profile = {field: sorted(values) for field, values in union.items()}
     return {
         "target_kind": kind,
         "workload_role": role,
@@ -209,6 +217,8 @@ COLLECTION_KEYS = {
     "candidate_dispositions", "required_control_ids", "truncated",
     "truncation_reason",
 }
+# Optional in v2 for compatibility. New records should record the role.
+OPTIONAL_COLLECTION_KEYS = {"workload_role"}
 RECEIPT_KEYS = {
     "receipt_version", "assessment_id", "target_reference", "source_revision",
     "scanner_sha256", "collection_sha256", "evidence_digest", "attestor_ref",
@@ -537,6 +547,27 @@ def _check_scanner_manifest(data: bytes, collection, revision: str):
         fail("SCANNER_STATUS_MISMATCH")
     if set(candidates) != set(collection["candidate_ids"]):
         fail("SCANNER_CANDIDATE_MISMATCH")
+    # Cross-check truncation fields when the derived manifest carries them.
+    # A COMPLETE manifest never carries omissions, gaps, or truncation.
+    truncated = doc.get("truncated")
+    omitted = doc.get("omitted_candidates")
+    total = doc.get("total_candidates")
+    gaps = doc.get("coverage_gaps")
+    if truncated is not None and type(truncated) is not bool:
+        fail("SCANNER_MANIFEST_INVALID")
+    if omitted is not None and (type(omitted) is not int or omitted < 0):
+        fail("SCANNER_MANIFEST_INVALID")
+    if total is not None and (type(total) is not int or total < len(candidates)):
+        fail("SCANNER_MANIFEST_INVALID")
+    honestly_truncated = bool(truncated) or bool(omitted) or (
+        type(total) is int and total != len(candidates))
+    if honestly_truncated and not collection["truncated"]:
+        fail("SCANNER_MANIFEST_INCONSISTENT")
+    if truncated is False and collection["truncated"]:
+        fail("SCANNER_MANIFEST_INCONSISTENT")
+    if doc.get("status") == "COMPLETE" and (
+            honestly_truncated or (isinstance(gaps, list) and gaps)):
+        fail("SCANNER_MANIFEST_INCONSISTENT")
 
 
 def check_evidence_root(index: dict, root: Path, revision: str,
@@ -661,19 +692,29 @@ def derive_scanner_manifest(scan_doc, source_revision, repo_index=0):
     gaps = []
     if isinstance(repo.get("coverage_gaps"), list):
         gaps.extend(str(g)[:300] for g in repo["coverage_gaps"] if isinstance(g, str))
-    collection = repo.get("collection") if isinstance(repo.get("collection"), dict) else {}
+    collection_present = isinstance(repo.get("collection"), dict)
+    collection = repo.get("collection") if collection_present else {}
     omitted = collection.get("omitted", 0)
     if type(omitted) is not int or omitted < 0:
         omitted = 0
-    total = len(repo["findings"])
-    truncated = bool(collection.get("truncated")) or omitted > 0
+    # Git-provenance findings are scanner candidates too. They must not
+    # vanish from the inventory merely because they live in a sub-object.
+    provenance = repo.get("git_provenance") if isinstance(repo.get("git_provenance"), dict) else {}
+    provenance_findings = provenance.get("findings") if isinstance(provenance.get("findings"), list) else []
+    total = len(repo["findings"]) + len(provenance_findings)
+    # A missing collection block cannot prove a non-truncated collection.
+    truncated = (not collection_present or bool(collection.get("truncated"))
+                 or omitted > 0)
     candidates = []
     for number in range(1, total + 1):
         candidates.append(f"SCAN-{number:04d}")
     stored = candidates[:MAX_ITEMS]
     if len(candidates) > MAX_ITEMS:
         truncated = True
-    if scan_doc.get("status") in ("PARTIAL", "FAILED") or gaps or truncated:
+    external_findings = (
+        scan_doc.get("dependency_report") == "MATCHES"
+        or scan_doc.get("kev_correlation") not in (None, "NOT_INSPECTED"))
+    if scan_doc.get("status") in ("PARTIAL", "FAILED") or gaps or truncated or external_findings:
         status = "PARTIAL"
     elif scan_doc.get("status") == "COLLECTED":
         status = "COMPLETE"
@@ -684,6 +725,7 @@ def derive_scanner_manifest(scan_doc, source_revision, repo_index=0):
         "source_revision": source_revision,
         "status": status,
         "total_candidates": total,
+        "git_provenance_candidates": len(provenance_findings),
         "omitted_candidates": max(0, total - len(stored)) + omitted,
         "truncated": truncated,
         "coverage_gaps": gaps,
@@ -810,7 +852,7 @@ def parse_collection(doc, index, mode):
     collection = doc.get("collection")
     if collection is None:
         fail("MISSING_FIELD")
-    check_keys(collection, COLLECTION_KEYS, COLLECTION_KEYS)
+    check_keys(collection, COLLECTION_KEYS | OPTIONAL_COLLECTION_KEYS, COLLECTION_KEYS)
     scanner_id = short_str(collection.get("scanner_evidence_id"), 40)
     if scanner_id not in index:
         fail("COLLECTION_SCANNER_REF_MISSING")
@@ -842,6 +884,13 @@ def parse_collection(doc, index, mode):
         fail("DUPLICATE_REQUIRED_CONTROL")
     if mode in AGENTIC_MODES and not required:
         fail("REQUIRED_COVERAGE_PROFILE_MISSING")
+    if "workload_role" in collection:
+        # A recorded role binds the declared profile. Legacy records without
+        # a role keep their operator-declared profile, bound by receipt.
+        target = doc.get("target") if isinstance(doc.get("target"), dict) else {}
+        profile = required_controls_for(target.get("kind"), collection.get("workload_role"))
+        if set(profile["required_control_ids"]) - set(required):
+            fail("REQUIRED_COVERAGE_PROFILE_MISMATCH")
     dispositions = collection["candidate_dispositions"]
     if not isinstance(dispositions, list) or len(dispositions) > MAX_ITEMS:
         fail("INVALID_CANDIDATE_DISPOSITIONS")
@@ -1300,6 +1349,10 @@ def validate(doc, evidence_root: Path | None = None,
             "scanner_candidates": len(collection["candidate_ids"]) if collection else 0,
             "unresolved_candidates": unresolved_candidates,
             "required_controls": len(collection["required_control_ids"]) if collection else 0,
+            "workload_role_recorded": (
+                collection.get("workload_role") if collection else None),
+            "coverage_profile_bound": bool(
+                collection and "workload_role" in collection),
         },
     }
 
@@ -1323,6 +1376,9 @@ def completion_blockers(doc, mode, status, phases, model, coverage, findings,
         add("COMPLETE_WITH_INCONCLUSIVE_INVESTIGATION")
     if any(f["disposition"] == "UNKNOWN" for f in findings):
         add("COMPLETE_WITH_UNKNOWN_FINDING")
+
+    if any(entry.get("sha256") is None for entry in index.values()):
+        add("EVIDENCE_WITHOUT_DIGEST")
 
     if mode == "BASELINE":
         if phases["collection"]["status"] != "COMPLETE":
@@ -1350,6 +1406,25 @@ def completion_blockers(doc, mode, status, phases, model, coverage, findings,
             add("SCANNER_COLLECTION_TRUNCATED")
         if any(not item["finding_id"] for item in collection["candidate_dispositions"]):
             add("UNRESOLVED_SCANNER_CANDIDATE")
+        recorded_role = collection.get("workload_role")
+        if isinstance(recorded_role, str):
+            canonical = ROLE_ALIASES.get(recorded_role.strip().casefold())
+            if canonical in ("MIXED", "UNKNOWN"):
+                add("COVERAGE_PROFILE_ROLE_UNCERTAIN")
+    # Runtime-listed controls need executed or runtime evidence when TESTED.
+    # Source evidence alone supports source conclusions, not runtime claims.
+    target_kind = doc.get("target", {}).get("kind") if isinstance(doc.get("target"), dict) else None
+    if target_kind in TARGET_KINDS:
+        runtime_union = set()
+        for (profile_kind, _role), candidate in COVERAGE_PROFILES.items():
+            if profile_kind == target_kind:
+                runtime_union.update(candidate["runtime_control_ids"])
+        for item in coverage:
+            if item["status"] == "TESTED" and item["control_id"] in runtime_union:
+                kinds = {index[r]["kind"] for r in item["evidence_refs"]}
+                if not kinds & {"TEST", "RUNTIME"}:
+                    add("RUNTIME_CONTROL_WITHOUT_RUNTIME_EVIDENCE")
+                    break
     if any(f["disposition"] == "CANDIDATE" for f in findings):
         add("AGENTIC_COMPLETE_WITH_OPEN_CANDIDATE")
     if any(f.get("verification_level") == "CONDITIONAL" for f in findings):
@@ -1525,24 +1600,29 @@ def main(argv=None) -> int:
                         help="Workload role for --coverage-profile")
     args = parser.parse_args(argv)
     try:
+        modes = sum(bool(x) for x in (args.derive_manifest, args.prepare_receipt,
+                                      args.coverage_profile))
+        if modes > 1 or (modes and args.require_agentic) or (modes and args.operator_receipt):
+            return _hold("INVALID_INPUT")
         if args.coverage_profile:
             if not args.target_kind:
                 return _hold("INVALID_TARGET_KIND")
             print(json.dumps(required_controls_for(args.target_kind, args.workload_role),
                              sort_keys=True))
             return 0
-        modes = sum(bool(x) for x in (args.derive_manifest, args.prepare_receipt))
-        if modes > 1 or (modes and args.require_agentic) or (modes and args.operator_receipt):
-            return _hold("INVALID_INPUT")
         if args.derive_manifest:
             if not args.source_revision or args.out is None:
                 return _hold("INVALID_INPUT")
-            scan_doc = _load_json_file(args.derive_manifest, MAX_SCAN_BYTES)
+            raw_scan = _read_large_scan(args.derive_manifest, MAX_SCAN_BYTES)
+            scan_doc = _parse_json_bytes(raw_scan, "INVALID_JSON")
             manifest = derive_scanner_manifest(scan_doc, args.source_revision, args.repo_index)
             _write_new_json(args.out, manifest)
+            manifest_bytes = args.out.read_bytes()
             print(json.dumps({"status": "MANIFEST_WRITTEN", "truncated": manifest["truncated"],
                               "candidates": len(manifest["candidate_ids"]),
-                              "total_candidates": manifest["total_candidates"]},
+                              "total_candidates": manifest["total_candidates"],
+                              "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+                              "raw_scan_sha256": hashlib.sha256(raw_scan).hexdigest()},
                              sort_keys=True))
             return 0
         if args.assessment is None:

@@ -42,6 +42,8 @@ A production VM without development signals cannot.
 The production case excludes that reviewer.
 Mixed and unknown roles preserve uncertainty.
 Tool presence alone never sets a role.
+A mixed role with a production signal warns explicitly.
+Corroborate that development workflow out of band.
 
 ## Run the assessment
 
@@ -57,6 +59,13 @@ Without `--authorized`, the tool records `HELD`.
 It runs no scan in held status.
 Selected capabilities show `HELD_NO_AUTHORIZATION`.
 The exit code is 2 in held status.
+
+`--root` approves a repository target only.
+Add `--target host` for explicit host approval.
+The tool refuses output inside any Git worktree.
+The trusted checkout `.witchdog` folder is one exception.
+Partial scans record `PARTIAL` status.
+Partial scans also exit with code 2.
 
 On Windows, replace `python3` with `py -3`.
 Use an unprivileged account for every run.
@@ -155,6 +164,13 @@ The draft decision is `DRAFT_NOT_ATTESTED`.
 The operator completes the draft outside agent control.
 Only the operator sets `ATTESTED` in that channel.
 The validator still checks every bound digest.
+Record `workload_role` in the collection block.
+A recorded role binds the required_control_ids profile.
+Mixed and unknown roles block complete status.
+The attestor verifies manifest derivation from raw artifacts.
+The validator checks manifest internal consistency.
+Authenticated receipts are WDG-INV-03 work.
+A matching receipt file does not prove operator identity.
 
 Source conclusions need source evidence.
 Confirmed findings need test or runtime evidence.

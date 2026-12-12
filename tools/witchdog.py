@@ -331,12 +331,21 @@ def normalize_budgets(budgets=None):
     }
 
 
+KNOWN_COLLECTORS = (
+    "dependencies", "git_index", "secret_filename", "package_scripts",
+    "public_files", "source_config", "source_sast", "developer_guard",
+    "runtime_unknown", "general",
+)
+
+
 class FindingCollector:
     """Bounded finding store for one repository.
 
-    Each collector has its own budget. A high-priority finding may exceed
-    its collector budget, but never the per-repository storage budget.
-    Omitted attempts are counted. They never stop later collectors.
+    Each collector has a strict budget. Priority orders presentation only.
+    It never grants extra storage. A reserve slice is held for every known
+    collector that has not run yet. One noisy collector therefore cannot
+    starve later detectors, whatever its finding priority is. Omitted
+    attempts are counted explicitly.
     """
 
     def __init__(self, budgets=None):
@@ -344,6 +353,7 @@ class FindingCollector:
         self.items = []
         self.collector = "general"
         self.per_collector = {}
+        self.seen_collectors = set()
         self.omitted_total = 0
 
     def _slot(self, name=None):
@@ -352,11 +362,22 @@ class FindingCollector:
             name, {"collected": 0, "omitted": 0,
                    "budget": self.budgets["max_findings_per_collector"]})
 
+    def _reserve_for_unseen(self, current):
+        per_repo = self.budgets["max_findings_per_repo"]
+        slice_size = max(1, -(-per_repo // len(KNOWN_COLLECTORS)))
+        unseen = [name for name in KNOWN_COLLECTORS
+                  if name not in self.seen_collectors and name != current]
+        return slice_size * len(unseen)
+
     def add(self, item, *, collector=None):
-        slot = self._slot(collector)
+        name = collector or self.collector
+        slot = self._slot(name)
+        self.seen_collectors.add(name)
         over_collector = slot["collected"] >= slot["budget"]
-        over_total = len(self.items) >= self.budgets["max_findings_per_repo"]
-        if over_total or (over_collector and finding_priority(item) != "HIGH"):
+        allowed_total = (self.budgets["max_findings_per_repo"]
+                         - self._reserve_for_unseen(name))
+        over_total = len(self.items) >= max(0, allowed_total)
+        if over_total or over_collector:
             slot["omitted"] += 1
             self.omitted_total += 1
             return False
@@ -495,8 +516,14 @@ def _git_marker(directory):
 
 def _valid_feature_parts(feature):
     """Return portable repository-relative parts, or None when unsafe."""
-    if not isinstance(feature, str) or not feature or "\\" in feature:
+    if not isinstance(feature, str) or not feature:
         return None
+    if "\\" in feature:
+        # Windows users commonly type backslashes. Normalize them here only.
+        # Drive and UNC forms still fail the checks below.
+        if os.name != "nt":
+            return None
+        feature = feature.replace("\\", "/")
     if feature.startswith("/") or re.match(r"^[A-Za-z]:", feature):
         return None
     if feature == ".":
@@ -560,6 +587,10 @@ def resolve_feature_scope(root, features, max_repos=25):
             if current == root:
                 break
             current = current.parent
+        if repo is None and not parts:
+            # The approved root itself is the feature path. Its parent
+            # repository is the identity. Collection stays feature-scoped.
+            repo, _feature = resolve_parent_repo(root)
         if repo is None:
             gap("Feature path is not inside a Git repository under the approved root")
             continue
@@ -608,11 +639,15 @@ def resolve_parent_repo(root):
 
 
 def _under_features(path, features):
+    fold = os.name == "nt"
+    candidate = path.casefold() if fold else path
     for feature in features or []:
         if feature in (".", ""):
             return True
         prefix = feature.rstrip("/")
-        if path == prefix or path.startswith(prefix + "/"):
+        if fold:
+            prefix = prefix.casefold()
+        if candidate == prefix or candidate.startswith(prefix + "/"):
             return True
     return False
 
@@ -622,15 +657,23 @@ def inspect(repo, root, *, dependencies=None, source_sast=False,
     developer = developer_guard_module()
     budgets = normalize_budgets(budgets)
     respecting_features = None
-    if feature_paths:
+    feature_gaps = []
+    if feature_paths is not None:
         cleaned = []
         for feature in feature_paths:
-            if _valid_feature_parts(feature) is not None:
-                cleaned.append(feature)
-        respecting_features = cleaned or None
+            parts = _valid_feature_parts(feature)
+            if parts is None:
+                if "Some approved feature paths were unsafe or unsupported" not in feature_gaps:
+                    feature_gaps.append(
+                        "Some approved feature paths were unsafe or unsupported")
+            else:
+                cleaned.append("/".join(parts) if parts else ".")
+        # Supplied-but-invalid features fail closed. They never widen scope.
+        respecting_features = cleaned
     git_report = None
     if include_git_provenance:
-        git_report, index_files = trusted_module("git_provenance").inspect(repo, developer, root)
+        git_report, index_files = trusted_module("git_provenance").inspect(
+            repo, developer, root, feature_paths=respecting_features)
     else:
         index_files = BOUNDARY.read_index(
             repo, root, max_names=budgets["max_index_names"],
@@ -638,7 +681,7 @@ def inspect(repo, root, *, dependencies=None, source_sast=False,
             max_index_bytes=budgets["max_index_bytes"])
     files = [path for path in (index_files or []) if BOUNDARY.source_path(path)]
     content_paths = [path for path in files if not BOUNDARY.sensitive_path(path)]
-    if respecting_features:
+    if respecting_features is not None:
         collection_paths = [p for p in content_paths if _under_features(p, respecting_features)]
     else:
         collection_paths = content_paths
@@ -648,10 +691,10 @@ def inspect(repo, root, *, dependencies=None, source_sast=False,
     except ValueError:
         relative_repo = Path(repo.name)
     out = FindingCollector(budgets)
-    coverage_gaps = []
-    if respecting_features and index_files is not None and not collection_paths:
+    coverage_gaps = list(feature_gaps)
+    if respecting_features is not None and index_files is not None and not collection_paths:
         coverage_gaps.append("No tracked files under approved feature paths")
-    if respecting_features:
+    if respecting_features is not None:
         coverage_gaps.append(
             "Feature-scoped collection: deterministic checks cover approved "
             "feature paths; shared helpers need investigation evidence")
@@ -676,7 +719,8 @@ def inspect(repo, root, *, dependencies=None, source_sast=False,
     else:
         sensitive = [p for p in files
                      if BOUNDARY.sensitive_path(p) and not EXAMPLE.search(p)
-                     and (not respecting_features or _under_features(p, respecting_features))]
+                     and (respecting_features is None
+                          or _under_features(p, respecting_features))]
         for p in sensitive:
             finding(out, "E01", "WARN", p, "Tracked secret-like file name; value NOT read",
                     provenance="INDEX", collector="secret_filename")
@@ -685,16 +729,25 @@ def inspect(repo, root, *, dependencies=None, source_sast=False,
                     "No secret-like tracked paths in collection scope; secret contents, refs, history and CI artifacts NOT assessed",
                     provenance="INDEX", collector="secret_filename")
     tracked_count = len(files)
-    feature_tracked_count = len(collection_paths)
+    if respecting_features is None:
+        feature_tracked_count = tracked_count
+    else:
+        feature_tracked_count = len(
+            [p for p in files if _under_features(p, respecting_features)])
     files = [path for path in collection_paths if developer.allowed_path(path)]
     package_files = [p for p in files if p.rsplit("/", 1)[-1] == "package.json" and
                      len(Path(p).parts) <= 5 and "node_modules" not in p]
-    if not package_files and developer.regular_file(repo, "package.json"):
+    if not package_files and (respecting_features is None
+                              or _under_features("package.json", respecting_features)) \
+            and developer.regular_file(repo, "package.json"):
         package_files = ["package.json"]
+    omitted_package_manifests = max(0, len(package_files) - 25)
     locks = ("package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml",
              "yarn.lock", "bun.lock", "bun.lockb")
     if len(package_files) > 25:
-        coverage_gaps.append("Package manifest count limit reached")
+        coverage_gaps.append(
+            "Package manifest count limit reached; "
+            f"{omitted_package_manifests} manifests omitted")
     for p in package_files[:25]:
         raw = developer.bounded_text(repo, p)
         if raw is None:
@@ -749,9 +802,9 @@ def inspect(repo, root, *, dependencies=None, source_sast=False,
         try:
             guard = developer.scan_repo(
                 repo, files if index_files is not None else None,
-                max_findings=guard_budget)
+                max_findings=guard_budget, feature_paths=respecting_features)
         except TypeError:
-            # A guard double without the budget parameter keeps legacy shape.
+            # A guard double without the new parameters keeps legacy shape.
             guard = developer.scan_repo(repo, files if index_files is not None else None)
         out.extend(guard["findings"], collector="developer_guard")
     except (OSError, ValueError, TypeError, KeyError, RecursionError):
@@ -799,7 +852,8 @@ def inspect(repo, root, *, dependencies=None, source_sast=False,
     return {"repo": safe(relative_repo), "tracked_count": tracked_count,
              "feature_tracked_count": feature_tracked_count,
              "investigation_features": list(respecting_features or []),
-             "collection_scope": "FEATURE_PATHS" if respecting_features else "REPOSITORY",
+             "omitted_package_manifests": omitted_package_manifests,
+             "collection_scope": "FEATURE_PATHS" if respecting_features is not None else "REPOSITORY",
              "source_revision": "UNKNOWN",
              "evidence_class": "SOURCE_DECLARED", "findings": list(out.items),
              "collection": collection,
@@ -916,11 +970,14 @@ def report_md(doc):
                 lines.append("  - Coverage gap: " + safe(gap))
         collection = repo.get("collection") or {}
         if collection:
+            tracked_shown = (repo.get("feature_tracked_count", repo.get("tracked_count", "unknown"))
+                             if repo.get("collection_scope") == "FEATURE_PATHS"
+                             else repo.get("tracked_count", "unknown"))
             lines.append("- Collection: **" + safe(collection.get("status", "UNKNOWN")) +
                          "** (" + safe(collection.get("collected", len(repo["findings"]))) +
                          " collected, " + safe(collection.get("omitted", 0)) +
-                         " omitted, " + safe(collection.get("tracked_count", repo.get("tracked_count", "unknown"))) +
-                         " tracked files). Individual evidence stays in `scan.json`.")
+                         " omitted, " + safe(tracked_shown) +
+                         " tracked files in collection scope). Individual evidence stays in `scan.json`.")
         if repo.get("investigation_features"):
             lines.append("- Investigation features: `" +
                          safe(", ".join(repo["investigation_features"])) + "`")
@@ -1004,10 +1061,28 @@ def scan(root, output, max_repos, database=None, *, include_inventory=False, sou
                 target_records = [{"repo": parent_repo,
                                    "features": [] if feature == "." else [feature],
                                    "workspace_features": ["."]}]
-                gaps = []
-    target_records = [t for t in target_records if t["repo"] != own_checkout]
+                # Discovery gaps stay recorded. The fallback adds a target.
+    def _is_own(path):
+        return (os.path.normcase(os.path.realpath(path))
+                == os.path.normcase(os.path.realpath(own_checkout)))
+
+    target_records = [t for t in target_records if not _is_own(t["repo"])]
     targets = [t["repo"] for t in target_records]
-    output, output_info = BOUNDARY.new_output(output, targets)
+    output_forbidden = list(targets)
+    if not host_only and features and not targets:
+        # Failed feature resolution still protects candidate repositories.
+        try:
+            candidates, _cg = discover(root, max_repos=max_repos)
+            output_forbidden.extend(candidates)
+        except (OSError, ValueError):
+            pass
+        try:
+            parent_repo, _feature = resolve_parent_repo(root)
+            if parent_repo is not None:
+                output_forbidden.append(parent_repo)
+        except (OSError, ValueError):
+            pass
+    output, output_info = BOUNDARY.new_output(output, output_forbidden)
     intel_directory, _intel_kind = _resolve_intel_dir(intel_dir)
     intel = intel_status(intel_dir, public_hex=intel_public_hex)
     if intel.get("signature_status") == "INVALID":

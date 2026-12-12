@@ -422,7 +422,11 @@
           "items": {"type": "string", "pattern": "^[A-Z][A-Z0-9-]{1,31}$"}
         },
         "truncated": {"type": "boolean"},
-        "truncation_reason": {"type": "string", "maxLength": 300}
+        "truncation_reason": {"type": "string", "maxLength": 300},
+        "workload_role": {
+          "type": "string",
+          "enum": ["DEVELOPER", "CI_CD", "DEPLOYMENT", "PRODUCTION", "MIXED", "UNKNOWN"]
+        }
       }
     },
     "candidate_disposition": {

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import stat
 from pathlib import Path
@@ -185,23 +186,42 @@ def editor_findings(name: str, text: str) -> tuple[list[dict], str | None]:
     return items, "VS Code task count exceeds the inspection cap" if len(tasks) > 60 else None
 
 
-def scan_repo(repo: Path, tracked_files: list[str] | None, *, max_findings: int = MAX_FINDINGS) -> dict:
+def _in_feature_scope(name: str, feature_paths) -> bool:
+    if feature_paths is None:
+        return True
+    fold = os.name == "nt"
+    candidate = name.casefold() if fold else name
+    for feature in feature_paths or []:
+        if feature in (".", ""):
+            return True
+        prefix = feature.rstrip("/")
+        if fold:
+            prefix = prefix.casefold()
+        if candidate == prefix or candidate.startswith(prefix + "/"):
+            return True
+    return False
+
+
+def scan_repo(repo: Path, tracked_files: list[str] | None, *, max_findings: int = MAX_FINDINGS,
+              feature_paths=None) -> dict:
     """Inspect local worktree/index-backed names. No history or remote access.
 
     ``max_findings`` is this collector's own budget. Attempts past the budget
     are counted in ``omitted_findings``. They do not stop later checks here.
+    ``feature_paths`` limits every read, including known root files.
     """
     if type(max_findings) is not int or not 1 <= max_findings <= 5000:
         raise ValueError("Developer guard finding budget outside supported range")
     finding_budget = max_findings
     repo = Path(repo)
     entries = {x for x in (tracked_files or [])
-               if isinstance(x, str) and allowed_path(x) and not BOUNDARY.sensitive_path(x)}
-    # Include only known high-signal files even if untracked.
+               if isinstance(x, str) and allowed_path(x) and not BOUNDARY.sensitive_path(x)
+               and _in_feature_scope(x, feature_paths)}
+    # Include only known high-signal files even if untracked and in scope.
     for name in ("package.json", "package-lock.json", ".gitignore",
                  ".vscode/tasks.json", ".vscode/settings.json", "init",
                  "temp_auto_push.bat", "config.bat"):
-        if regular_file(repo, name):
+        if _in_feature_scope(name, feature_paths) and regular_file(repo, name):
             entries.add(name)
     findings = []
     checked = 0
@@ -258,6 +278,8 @@ def scan_repo(repo: Path, tracked_files: list[str] | None, *, max_findings: int 
                     risk="HIGH")
 
     for name in EDITOR_PATHS:
+        if not _in_feature_scope(name, feature_paths):
+            continue
         text = bounded_text(repo, name)
         if text is None:
             if name in entries:
@@ -288,7 +310,8 @@ def scan_repo(repo: Path, tracked_files: list[str] | None, *, max_findings: int 
         elif EVAL.search(content) and REMOTE.search(content):
             add("M06", name, "Config has network and code-evaluation traits; inspect data flow",
                 risk="REVIEW")
-    ignore = bounded_text(repo, ".gitignore")
+    ignore = bounded_text(repo, ".gitignore") if _in_feature_scope(
+        ".gitignore", feature_paths) else None
     if ignore is None and ".gitignore" in entries:
         gaps.append("Selected Git ignore file was unavailable in the worktree")
     if ignore is not None:
@@ -318,6 +341,8 @@ def scan_repo(repo: Path, tracked_files: list[str] | None, *, max_findings: int 
                 "Font-like asset contains executable-source traits, not a known font header",
                 risk="HIGH")
     for name in ("init", "temp_auto_push.bat"):
+        if not _in_feature_scope(name, feature_paths):
+            continue
         raw = bounded_bytes(repo, name)
         if raw is None:
             if name in entries:

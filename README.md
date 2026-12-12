@@ -115,6 +115,8 @@ Run `python3 tools/witchdog.py scan --help` before you use any of these optional
 | `--feature PATH` | You approved paths relative to `--root`. Repeat the option for multiple paths. |
 | `--max-findings-per-collector N` | You need a bounded per-collector finding budget. Default is 250. |
 | `--max-findings-per-repo N` | You need a bounded stored finding budget. Default is 2000. |
+| `--max-source-files N` | You need a bounded source file budget per pass. Default is 500. |
+| `--max-source-bytes N` | You need a bounded source byte budget per pass. Default is 8388608. |
 
 See [dependency matching](docs/dependency-matching.md) for snapshot requirements and supported lockfiles.
 See [intelligence operations](docs/intelligence-operations.md#correlate-locked-dependencies-with-cisa-kev) to prioritize those results using the public feed.

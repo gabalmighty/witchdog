@@ -314,5 +314,116 @@ class EnvironmentExecutionTests(unittest.TestCase):
                              by_id(doc["capabilities"], "pr_review")["execution_status"])
 
 
+@unittest.skipUnless(shutil.which("git"), "git required")
+class ReviewRegressionTests(unittest.TestCase):
+    def _repo(self, root, files):
+        repo = root / "repo"
+        repo.mkdir(parents=True, exist_ok=True)
+        for rel, text in files.items():
+            path = repo / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True, capture_output=True)
+        return repo
+
+    def test_high_priority_flood_cannot_starve_later_detectors(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            files = {f"mod{i}.py": "import pickle\n" + "pickle.loads(b'x')\n" * 6
+                     for i in range(30)}
+            files[".vscode/tasks.json"] = json.dumps({"tasks": [{
+                "label": "x", "type": "shell", "command": "echo x",
+                "runOptions": {"runOn": "folderOpen"}}]})
+            repo = self._repo(root, files)
+            result = witchdog.inspect(
+                repo, root, source_sast=True,
+                budgets={"max_findings_per_collector": 5, "max_findings_per_repo": 40})
+            controls = [row["control"] for row in result["findings"]]
+            self.assertLessEqual(controls.count("D09-PY-PICKLE"), 5)
+            self.assertIn("M02", controls)
+            self.assertIn("A02", controls)
+            self.assertIn("A03", controls)
+            self.assertGreater(
+                result["collection"]["per_collector"]["source_sast"]["omitted"], 0)
+
+    def test_feature_scope_excludes_root_guard_and_provenance_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            files = {
+                "apps/web/app.py": "x = 1\n",
+                ".vscode/tasks.json": json.dumps({"tasks": [{
+                    "label": "x", "type": "shell", "command": "echo x",
+                    "runOptions": {"runOn": "folderOpen"}}]}),
+                "package.json": json.dumps({"scripts": {"postinstall": "echo x"}}),
+                ".gitignore": "!.env\n",
+                "init": "require('child_process')\n",
+            }
+            repo = self._repo(root, files)
+            result = witchdog.inspect(
+                repo, root, include_git_provenance=True, feature_paths=["apps/web"])
+            evidence = [row["evidence"] for row in result["findings"]]
+            controls = [row["control"] for row in result["findings"]]
+            self.assertNotIn("M02", controls)
+            self.assertNotIn("M05", controls)
+            self.assertFalse(any(e.startswith("package.json") for e in evidence))
+            self.assertFalse(any(e == "init" for e in evidence))
+            prov = result.get("git_provenance") or {}
+            self.assertEqual([], prov.get("findings", []))
+
+    def test_invalid_feature_paths_fail_closed_in_inspect(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            repo = self._repo(root, {
+                "apps/web/bad.py": "import pickle\npickle.loads(b'x')\n"})
+            result = witchdog.inspect(
+                repo, root, source_sast=True, feature_paths=["../outside"])
+            self.assertEqual("FEATURE_PATHS", result["collection_scope"])
+            self.assertEqual(0, result["feature_tracked_count"])
+            self.assertFalse(any("bad.py" in row["evidence"]
+                                 for row in result["findings"]))
+
+    def test_environment_output_inside_repo_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            repo = self._repo(root, {"app.py": "x = 1\n"})
+            out = repo / "env-out"
+            code = environment.main([
+                "--output", str(out), "--root", str(repo), "--authorized",
+                "--signal", "developer_workflow=true"])
+            self.assertEqual(2, code)
+            self.assertFalse(out.exists())
+
+    def test_scan_missing_feature_output_inside_repo_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            repo = self._repo(root, {"app.py": "x = 1\n"})
+            out = repo / "audit-output"
+            with self.assertRaises(ValueError):
+                witchdog.scan(root, out, 25, features=["repo/missing"])
+            self.assertFalse(out.exists())
+
+    def test_host_only_run_does_not_claim_repository_execution(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "env-out"
+            code = environment.main([
+                "--output", str(out), "--authorized", "--target", "repository",
+                "--signal", "developer_workflow=true"])
+            self.assertIn(code, (0, 2))
+            doc = json.loads((out / "environment.json").read_text(encoding="utf-8"))
+            self.assertEqual("HELD", by_id(doc["capabilities"], "source_review")["execution_status"])
+            self.assertIn(by_id(doc["capabilities"], "host_baseline")["execution_status"],
+                          ("EXECUTED", "EXECUTED_WITH_GAPS"))
+
+    def test_windows_feature_case_and_backslash(self):
+        if sys.platform != "win32":
+            self.skipTest("Windows path semantics only")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            repo = self._repo(root, {"apps/web/app.py": "x = 1\n"})
+            result = witchdog.inspect(repo, root, feature_paths=["Apps\\Web"])
+            self.assertGreater(result["feature_tracked_count"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
