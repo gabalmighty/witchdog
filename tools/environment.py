@@ -89,7 +89,7 @@ CAPABILITIES = [
         "id": "developer_malware", "name": "Developer malware indicators",
         "tools": ["tools/developer_guard.py via tools/witchdog.py scan"],
         "roles": ["DEVELOPER", "CI_CD"],
-        "targets": ["repository", "host"],
+        "targets": ["repository"],
         "permissions": ["read approved local paths and known home filenames"],
         "limitations": "Filename and pattern checks only. No host clearance claim.",
         "actions": ["Run with the approved repository scan."],
@@ -200,7 +200,6 @@ CAPABILITIES = [
 AVAILABILITY_FILES = {
     "host_baseline": ["witchdog.py"],
     "host_inventory": ["witchdog.py", "host_inventory.py"],
-    "runtime_evidence": [],
     "developer_malware": ["witchdog.py", "developer_guard.py"],
     "source_review": ["witchdog.py", "source_config.py"],
     "git_provenance": ["git_provenance.py"],
@@ -560,7 +559,7 @@ def _load_witchdog():
 
 
 PR_WORKFLOW_REL = ".github/workflows/witchdog-review.yml"
-_PR_PINNED_ACTION = re.compile(r"gabalmighty/witchdog@[0-9a-fA-F]{40}\b")
+_PR_PINNED_ACTION = re.compile(r"gabalmighty/witchdog@[0-9a-fA-F]{40}(?![0-9A-Za-z._/-])")
 _PR_ACTION_REF = re.compile(r"witchdog@[^\s#]+")
 _PR_TOOL_REF = re.compile(r"pr_review\.py\b")
 
@@ -570,9 +569,23 @@ def _workflow_evidence_text(text):
 
     Only active configuration lines count. Comment lines never count. The
     pin must sit on a ``uses:`` line. The trigger must sit in the ``on:``
-    block, inline or as a nested key.
+    block, inline or as a nested key. Inline comments never count.
     """
-    active = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+
+    def strip_comment(line):
+        quote = None
+        for index, char in enumerate(line):
+            if quote:
+                if char == quote:
+                    quote = None
+            elif char in ("'", '"'):
+                quote = char
+            elif char == "#" and (index == 0 or line[index - 1] in " \t"):
+                return line[:index].rstrip()
+        return line
+
+    active = [strip_comment(line) for line in text.splitlines()]
+    active = [line for line in active if line.strip()]
 
     def is_uses_line(line):
         stripped = line.lstrip()
@@ -662,7 +675,6 @@ def _pr_workflow_evidence(root, witchdog, features=None):
             outside_feature_scope = True
             continue
         checked += 1
-        workflow = Path(repo).joinpath(*PR_WORKFLOW_REL.split("/"))
         try:
             raw = witchdog.BOUNDARY.repo_file(repo, PR_WORKFLOW_REL, 65536)
         except FileNotFoundError:
@@ -688,7 +700,14 @@ def _pr_workflow_evidence(root, witchdog, features=None):
         status = "MISSING"
     else:
         status = "NOT_INSPECTED"
+    if status == "NOT_INSPECTED" and "NOT_INSPECTED" in results:
+        reason_code = "workflow_unreadable"
+    elif status == "NOT_INSPECTED_OUTSIDE_FEATURE_SCOPE":
+        reason_code = "outside_feature_scope"
+    else:
+        reason_code = ""
     return {"status": status, "evidence": sorted(set(all_codes)),
+            "reason_code": reason_code,
             "repositories_checked": checked}
 
 
@@ -814,9 +833,15 @@ def run_execution(selected, *, root, output_dir, features=None, dependency_db=No
                 entry["execution_status"] = "RECOMMENDED_NOT_EXECUTED"
                 entry["reason"] += " No reviewed local snapshot path was supplied."
                 recommended_ids.append(cid)
-            elif cid == "intelligence_correlation" and (
-                    not dependency_db
-                    or summary.get("kev_correlation") in (None, "NOT_INSPECTED")):
+            elif cid == "intelligence_correlation" and not dependency_db:
+                # No snapshot was supplied, so correlation did not run.
+                # That is an unrequested prerequisite, not a gapped check.
+                entry["execution_status"] = "RECOMMENDED_NOT_EXECUTED"
+                entry["reason"] += (" No reviewed local snapshot path was supplied; "
+                                    "KEV correlation did not run.")
+                recommended_ids.append(cid)
+            elif cid == "intelligence_correlation" and summary.get(
+                    "kev_correlation") in (None, "NOT_INSPECTED"):
                 entry["execution_status"] = "EXECUTED_WITH_GAPS"
                 entry["reason"] += (" No KEV correlation evidence was produced; "
                                     "offline dependency comparison alone ran.")
@@ -847,6 +872,10 @@ def run_execution(selected, *, root, output_dir, features=None, dependency_db=No
             if summary.get("host_present"):
                 entry["execution_status"] = executed
                 executed_ids.append(cid)
+                if ran_kind == "repository":
+                    entry["reason"] += (
+                        " Host evidence came from the repository scan host "
+                        "section; no separate host scan ran.")
             else:
                 entry["execution_status"] = "EXECUTED_WITH_GAPS"
                 executed_ids.append(cid)
@@ -881,9 +910,26 @@ def run_execution(selected, *, root, output_dir, features=None, dependency_db=No
         "approved_targets": sorted(approved),
         "executed_ids": executed_ids,
         "held_ids": held_ids,
+        "gapped_ids": [
+            entry["id"] for entry in selected
+            if entry.get("selection") == "SELECTED"
+            and entry.get("execution_status") == "EXECUTED_WITH_GAPS"],
         "recommended_ids": recommended_ids,
         "gaps": gaps,
     }
+
+
+def _final_status(execution):
+    """Derive assessment status from actual execution accounting only."""
+    if execution.get("scan_error") or not execution.get("ran_scan"):
+        return "HELD"
+    if (execution.get("scan_exit_code") != 0
+            or execution.get("scan_status") != "COLLECTED"
+            or execution.get("held_ids")
+            or execution.get("gapped_ids")
+            or execution.get("gaps")):
+        return "PARTIAL"
+    return "ASSESSED"
 
 
 def assess(signals=None, *, environ=None, operator_hints=None,
@@ -1105,20 +1151,18 @@ def main(argv=None):
                 execution["gaps"] = extra_gaps + [
                     gap for gap in execution.get("gaps", []) if gap not in extra_gaps]
             doc["execution_result"] = execution
-            if execution["scan_error"] or not execution["ran_scan"]:
-                doc["status"] = "HELD"
-            elif (execution["scan_exit_code"] != 0
-                    or execution["scan_status"] != "COLLECTED"
-                    or execution.get("held_ids")):
-                doc["status"] = "PARTIAL"
-            else:
-                doc["status"] = "ASSESSED"
+            doc["status"] = _final_status(execution)
         else:
             execution = {
-                "ran_scan": False, "scan_error": None, "scan_dir": None,
-                "scan_status": "NOT_RUN", "held_ids": [
+                "ran_scan": False, "scan_kind": None, "scan_error": None,
+                "scan_exit_code": None, "scan_status": "NOT_RUN",
+                "repositories_scanned": 0, "inventory_status": "NOT_INSPECTED",
+                "include_inventory": False, "scan_dir": None,
+                "approved_targets": sorted(targets),
+                "held_ids": [
                     e["id"] for e in doc["capabilities"]
                     if e["selection"] == "SELECTED" and e["id"] in EXECUTABLE_IDS],
+                "gapped_ids": [],
                 "executed_ids": [], "recommended_ids": [],
                 "gaps": ["No authorization was supplied; no target collection ran."],
             }

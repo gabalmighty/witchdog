@@ -14,6 +14,8 @@
 - Environment-aware entry in `tools/environment.py`.
   It classifies machine type and workload role separately.
   It selects capabilities from a compact registry.
+- Explicit host inventory opt-in and deferred runtime evidence
+  recommendations for deployment and production roles.
 - Per-collector finding budgets replace the shared finding limit.
   Omitted and truncated findings are counted explicitly.
 - Feature-path scoping resolves paths to parent Git repositories.
@@ -21,6 +23,8 @@
 
 ### Fixed
 
+- Environment routing separates minimal preview from approved collection.
+  Repository targets never substitute a host scan.
 - Evidence reading now uses the scan boundary with ancestor link checks.
 - EPSS errors now name the URL error reason type.
 - Auto-merge pushes now trigger follow-up workflows.

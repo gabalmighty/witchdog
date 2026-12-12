@@ -710,6 +710,104 @@ class Inv02RRegressionTests(unittest.TestCase):
             self.assertNotIn("f4dff91185e3e04eb79c693769e5f20f13bcf2f6",
                              (out / "environment.json").read_text(encoding="utf-8"))
 
+    def test_host_only_developer_does_not_select_repository_guard(self):
+        doc = select({"VSCODE_PID": "1"}, {}, targets=("host",))
+        self.assertEqual("NOT_SELECTED",
+                         by_id(doc["capabilities"], "developer_malware")["selection"])
+
+        def fake_scan(scan_root, scan_output, max_repos, **kwargs):
+            target = Path(scan_output)
+            target.mkdir(parents=True, exist_ok=True)
+            payload = {"status": "COLLECTED", "repos": [],
+                       "host": {"system": "fixture"}}
+            (target / "scan.json").write_text(json.dumps(payload), encoding="utf-8")
+            return 0
+
+        with tempfile.TemporaryDirectory() as folder:
+            result = environment.run_execution(
+                doc["capabilities"], root=None, output_dir=Path(folder) / "out",
+                witchdog=SimpleNamespace(scan=fake_scan), approved_targets=("host",))
+            self.assertEqual("EXECUTED",
+                             by_id(doc["capabilities"], "host_baseline")["execution_status"])
+            self.assertNotIn("developer_malware", result["held_ids"])
+            self.assertEqual("ASSESSED", environment._final_status(result))
+
+    def test_workflow_parser_ignores_comments_suffixes_and_blank_lines(self):
+        sha = "a" * 40
+        suffix = environment._workflow_evidence_text(
+            "on:\n  pull_request:\njobs:\n  x:\n    steps:\n"
+            f"      - uses: gabalmighty/witchdog@{sha}-evil\n")
+        self.assertNotIn("pinned_action_sha_present", suffix[1])
+        self.assertEqual("PRESENT_UNPINNED", suffix[0])
+        inline_comment = environment._workflow_evidence_text(
+            "on: {push: {branches: [main]}} # pull_request coverage elsewhere\n"
+            "jobs:\n  x:\n    steps:\n"
+            f"      - uses: gabalmighty/witchdog@{sha}\n")
+        self.assertNotIn("pull_request_trigger_present", inline_comment[1])
+        self.assertEqual("PRESENT_UNPINNED", inline_comment[0])
+        blank_line = environment._workflow_evidence_text(
+            "on:\n\n  pull_request:\njobs:\n  x:\n    steps:\n"
+            f"      - uses: gabalmighty/witchdog@{sha}\n")
+        self.assertEqual("VERIFIED_PINNED", blank_line[0])
+        uses_comment = environment._workflow_evidence_text(
+            "on:\n  pull_request:\njobs:\n  x:\n    steps:\n"
+            f"      - uses: actions/checkout@v4 # gabalmighty/witchdog@{sha}\n")
+        self.assertEqual("FILENAME_ONLY", uses_comment[0])
+
+    def test_final_status_uses_actual_accounting(self):
+        clean = {"scan_error": None, "ran_scan": True, "scan_exit_code": 0,
+                 "scan_status": "COLLECTED", "held_ids": [], "gapped_ids": [],
+                 "gaps": []}
+        self.assertEqual("ASSESSED", environment._final_status(clean))
+        self.assertEqual(
+            "PARTIAL",
+            environment._final_status({**clean, "gapped_ids": ["x"]}))
+        self.assertEqual(
+            "PARTIAL",
+            environment._final_status({**clean, "gaps": ["a gap"]}))
+        self.assertEqual(
+            "PARTIAL",
+            environment._final_status({**clean, "held_ids": ["x"]}))
+        self.assertEqual(
+            "HELD",
+            environment._final_status({**clean, "ran_scan": False}))
+        self.assertEqual(
+            "HELD",
+            environment._final_status({**clean, "scan_error": "ValueError"}))
+
+    def test_intelligence_without_snapshot_is_recommended_not_gapped(self):
+        def fake_scan(scan_root, scan_output, max_repos, **kwargs):
+            target = Path(scan_output)
+            target.mkdir(parents=True, exist_ok=True)
+            payload = {"status": "COLLECTED", "repos": [{}],
+                       "host": {"system": "fixture"},
+                       "kev_correlation": "NOT_INSPECTED"}
+            (target / "scan.json").write_text(json.dumps(payload), encoding="utf-8")
+            return 0
+
+        with tempfile.TemporaryDirectory() as folder:
+            doc = select({"VSCODE_PID": "1"}, {}, targets=("repository",))
+            result = environment.run_execution(
+                doc["capabilities"], root=Path(folder) / "approved",
+                output_dir=Path(folder) / "out1",
+                witchdog=SimpleNamespace(scan=fake_scan),
+                approved_targets=("repository",))
+            entry = by_id(doc["capabilities"], "intelligence_correlation")
+            self.assertEqual("RECOMMENDED_NOT_EXECUTED", entry["execution_status"])
+            self.assertNotIn("intelligence_correlation", result["gapped_ids"])
+            self.assertEqual("ASSESSED", environment._final_status(result))
+            doc = select({"VSCODE_PID": "1"}, {}, targets=("repository",))
+            result = environment.run_execution(
+                doc["capabilities"], root=Path(folder) / "approved",
+                output_dir=Path(folder) / "out2",
+                witchdog=SimpleNamespace(scan=fake_scan),
+                dependency_db=Path(folder) / "snapshot.json",
+                approved_targets=("repository",))
+            entry = by_id(doc["capabilities"], "intelligence_correlation")
+            self.assertEqual("EXECUTED_WITH_GAPS", entry["execution_status"])
+            self.assertIn("intelligence_correlation", result["gapped_ids"])
+            self.assertEqual("PARTIAL", environment._final_status(result))
+
 
 if __name__ == "__main__":
     unittest.main()

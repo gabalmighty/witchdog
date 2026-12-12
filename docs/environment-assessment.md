@@ -81,6 +81,8 @@ Output safety may inspect output ancestors only.
 Add `--target host` for explicit host approval.
 Add `--host-inventory` only with explicit host approval.
 A repository target without a valid root records `HELD`.
+Repository checks stay held in that case.
+A concurrent host run makes overall `PARTIAL` status.
 The tool never substitutes a host scan for that target.
 An explicitly approved repository runs its baseline.
 That baseline runs even when the role is `UNKNOWN`.
@@ -88,6 +90,8 @@ Conditional recommendations stay role-dependent.
 `ASSESSED` requires a clean requested executable check.
 No executable check ran means `HELD` status.
 A gapped requested check means `PARTIAL` status.
+Execution gaps also mean `PARTIAL` status.
+Unsupplied opt-in prerequisites stay recommended only.
 Held and partial runs both exit with code 2.
 
 A repository scan records a limited host section.

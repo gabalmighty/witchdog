@@ -159,9 +159,12 @@ def require_output_outside_worktrees(path, trusted_checkout=None):
         if linked(info):
             raise ValueError("Output path contains a linked component")
         if _git_marker(ancestor):
+            # Compare real paths on both sides. Short-path spellings of the
+            # trusted checkout must not false-refuse, and must not bypass.
             allowed_trusted = (
                 _same_path(ancestor, trusted)
-                and path.is_relative_to(trusted / ".witchdog"))
+                and Path(os.path.realpath(path)).is_relative_to(
+                    Path(os.path.realpath(trusted / ".witchdog"))))
             if not allowed_trusted:
                 raise ValueError("Output folder is inside a Git worktree")
             break
