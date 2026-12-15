@@ -22611,6 +22611,20 @@
       "vendor": "Broadcom"
     },
     {
+      "cve": "CVE-2026-123903",
+      "due_date": "2026-12-18",
+      "id": "cisa-kev:CVE-2026-123903",
+      "product": "VMware vCenter Server",
+      "published": "2026-12-15",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Broadcom VMware vCenter Server contains an improper authentication vulnerability in VMware Directory Service (vmdir). An unauthenticated remote attacker with network access to the affected service can bypass authenticati",
+      "title": "Broadcom VMware vCenter Server Improper Authentication Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Broadcom"
+    },
+    {
       "cve": "CVE-2026-124194",
       "due_date": "2026-11-24",
       "id": "cisa-kev:CVE-2026-124194",
@@ -22945,6 +22959,20 @@
       "title": "Vite Improper Encoding or Escaping of Output Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Vite"
+    },
+    {
+      "cve": "CVE-2026-142119",
+      "due_date": "2026-12-18",
+      "id": "cisa-kev:CVE-2026-142119",
+      "product": "Workspace",
+      "published": "2026-12-15",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "ONLYOFFICE Workspace contains an insufficient verification of data authenticity vulnerability in Linux deployments running on Mono. The affected authentication page does not validate the integrity of ViewState data, allo",
+      "title": "ONLYOFFICE Workspace Insufficient Verification of Data Authenticity Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "ONLYOFFICE"
     },
     {
       "cve": "CVE-2026-142748",
@@ -25732,5 +25760,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-12T15:02:16+00:00"
+  "updated_utc": "2026-12-15T19:49:01+00:00"
 }
