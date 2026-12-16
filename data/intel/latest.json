@@ -12909,6 +12909,20 @@
       "vendor": "Linux"
     },
     {
+      "cve": "CVE-2022-0342",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2022-0342",
+      "product": "Multiple Firewalls",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Zyxel USG/ZyWALL, USG FLEX, ATP, VPN, and NSG series firewalls contain an improper authentication vulnerability in the CGI program due to a lack of a proper access control mechanism. An unauthenticated remote attacker co",
+      "title": "Zyxel Multiple Firewalls Improper Authentication Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Zyxel"
+    },
+    {
       "cve": "CVE-2022-0492",
       "due_date": "2026-06-05",
       "id": "cisa-kev:CVE-2022-0492",
@@ -13777,6 +13791,20 @@
       "vendor": "Veeam"
     },
     {
+      "cve": "CVE-2022-26771",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2022-26771",
+      "product": "Multiple Products",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Apple iOS, iPadOS, watchOS, and tvOS contain a memory corruption vulnerability that could allow a malicious application to execute arbitrary code with kernel privileges. Apple identifies the affected component as IOSurfa",
+      "title": "Apple Multiple Products Out-of-Bounds Write Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Apple"
+    },
+    {
       "cve": "CVE-2022-26871",
       "due_date": "2022-04-21",
       "id": "cisa-kev:CVE-2022-26871",
@@ -14069,6 +14097,20 @@
       "title": "Sophos Firewall Code Injection Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Sophos"
+    },
+    {
+      "cve": "CVE-2022-32793",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2022-32793",
+      "product": "Multiple Products",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Apple iOS, iPadOS, macOS, tvOS, and watchOS contain an out-of-bounds write vulnerability in the GPU Drivers component that may allow an application to disclose kernel memory.",
+      "title": "Apple Multiple Products Out-of-Bounds Write Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Apple"
     },
     {
       "cve": "CVE-2022-32893",
@@ -16703,6 +16745,20 @@
       "vendor": "Acronis"
     },
     {
+      "cve": "CVE-2023-45648",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2023-45648",
+      "product": "Tomcat",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Apache Tomcat contains an improper input validation vulnerability in the parsing of HTTP trailer headers. An unauthenticated remote attacker can submit a specially crafted invalid trailer header that may cause Tomcat to ",
+      "title": "Apache Tomcat Improper Input Validation Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Apache"
+    },
+    {
       "cve": "CVE-2023-45727",
       "due_date": "2024-12-24",
       "id": "cisa-kev:CVE-2023-45727",
@@ -17669,6 +17725,20 @@
       "vendor": "Check Point"
     },
     {
+      "cve": "CVE-2024-25608",
+      "due_date": "2026-12-30",
+      "id": "cisa-kev:CVE-2024-25608",
+      "product": "Portal and DXP",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Liferay Portal and Liferay DXP contain an open redirect vulnerability that could allow a remote attacker to bypass redirect validation and send users to an arbitrary external URL.",
+      "title": "Liferay Portal and DXP Open Redirect Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Liferay"
+    },
+    {
       "cve": "CVE-2024-26169",
       "due_date": "2024-07-04",
       "id": "cisa-kev:CVE-2024-26169",
@@ -17907,6 +17977,20 @@
       "vendor": "Microsoft"
     },
     {
+      "cve": "CVE-2024-3157",
+      "due_date": "2026-12-30",
+      "id": "cisa-kev:CVE-2024-3157",
+      "product": "Chromium",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Google Chromium contains an out-of-bounds write vulnerability in the Compositing component that may allow a remote attacker who has compromised the GPU process to potentially perform a sandbox escape via specific UI gest",
+      "title": "Google Chromium Out-of-Bounds Write Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Google"
+    },
+    {
       "cve": "CVE-2024-32113",
       "due_date": "2024-08-28",
       "id": "cisa-kev:CVE-2024-32113",
@@ -18073,6 +18157,20 @@
       "title": "VMware ESXi Authentication Bypass Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "VMware"
+    },
+    {
+      "cve": "CVE-2024-37152",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2024-37152",
+      "product": "Argo CD",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Argo CD contains an improper authentication vulnerability that could allow an unauthenticated attacker to access settings through the /api/v1/settings endpoint. The affected response hides other sensitive settings but ex",
+      "title": "Argo Project Argo CD Improper Authentication Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Argo Project"
     },
     {
       "cve": "CVE-2024-37383",
@@ -18255,6 +18353,20 @@
       "title": "Microsoft Publisher Protection Mechanism Failure Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Microsoft"
+    },
+    {
+      "cve": "CVE-2024-38474",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2024-38474",
+      "product": "HTTP Server",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Apache HTTP Server contains an improper encoding or escaping of output vulnerability in mod_rewrite that could allow an attacker to execute scripts in directories permitted by the server configuration but not directly re",
+      "title": "Apache HTTP Server Improper Encoding or Escaping of Output Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Apache"
     },
     {
       "cve": "CVE-2024-38475",
@@ -20413,6 +20525,20 @@
       "vendor": "Microsoft"
     },
     {
+      "cve": "CVE-2025-29927",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2025-29927",
+      "product": "Next.js",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations per vendor instructions, follow applicable BOD 22-01 guidance for cloud services, or discontinue use of the product if mitigations are unavailable.",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "\"Vercel Next.js contains an improper authorization vulnerability that could allow an attacker to bypass authorization checks when an application relies on Next.js middleware to enforce them. This could allow unauthorized",
+      "title": "Vercel Next.js Improper Authorization Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Vercel"
+    },
+    {
       "cve": "CVE-2025-30066",
       "due_date": "2025-04-08",
       "id": "cisa-kev:CVE-2025-30066",
@@ -20917,6 +21043,20 @@
       "vendor": "SonicWall"
     },
     {
+      "cve": "CVE-2025-4123",
+      "due_date": "2026-12-30",
+      "id": "cisa-kev:CVE-2025-4123",
+      "product": "Grafana",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Grafana contains a cross-site scripting involving client-side path traversal and an open redirect vulnerability where an attacker could redirect a user to a site hosting a malicious frontend plugin, resulting in arbitrar",
+      "title": "Grafana Cross-Site Scripting and Open Redirect Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Grafana"
+    },
+    {
       "cve": "CVE-2025-41244",
       "due_date": "2025-11-20",
       "id": "cisa-kev:CVE-2025-41244",
@@ -21057,6 +21197,20 @@
       "vendor": "Apple"
     },
     {
+      "cve": "CVE-2025-4388",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2025-4388",
+      "product": "Portal and DXP",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Liferay Portal and Liferay DXP contain a reflected cross-site scripting vulnerability in the Marketplace App Manager component that could allow an unauthenticated remote attacker to inject JavaScript that executes in a u",
+      "title": "Liferay Portal and DXP Cross-Site Scripting Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Liferay"
+    },
+    {
       "cve": "CVE-2025-4427",
       "due_date": "2025-06-09",
       "id": "cisa-kev:CVE-2025-4427",
@@ -21085,6 +21239,20 @@
       "vendor": "Ivanti"
     },
     {
+      "cve": "CVE-2025-4576",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2025-4576",
+      "product": "Portal and DXP",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Liferay Portal and Liferay DXP contain a reflected cross-site scripting vulnerability in the blogs component that could allow an unauthenticated remote attacker to inject JavaScript into a blog entry’s cover image captio",
+      "title": "Liferay Portal and DXP Cross-Site Scripting Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Liferay"
+    },
+    {
       "cve": "CVE-2025-4632",
       "due_date": "2025-06-12",
       "id": "cisa-kev:CVE-2025-4632",
@@ -21097,6 +21265,20 @@
       "title": "Samsung MagicINFO 9 Server Path Traversal Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Samsung"
+    },
+    {
+      "cve": "CVE-2025-46337",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2025-46337",
+      "product": "ADOdb",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "ADOdb contains an SQL injection vulnerability that could allow an attacker to execute arbitrary SQL statements when an application connects to a PostgreSQL database and passes user-supplied data to the affected pg_insert",
+      "title": "ADOdb SQL Injection Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "ADOdb"
     },
     {
       "cve": "CVE-2025-47729",
@@ -21431,6 +21613,20 @@
       "source_kind": "KNOWN_EXPLOITED",
       "summary": "Adobe Commerce and Magento Open Source contain an improper input validation vulnerability that could allow an attacker to take over customer accounts through the Commerce REST API.",
       "title": "Adobe Commerce and Magento Improper Input Validation Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Adobe"
+    },
+    {
+      "cve": "CVE-2025-54249",
+      "due_date": "2026-12-30",
+      "id": "cisa-kev:CVE-2025-54249",
+      "product": "Experience Manager",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Adobe Experience Manager contains a server-side request forgery vulnerability that could allow a low-privileged attacker to manipulate server-side requests, bypass security controls, and obtain unauthorized read access",
+      "title": "Adobe Experience Manager Server-Side Request Forgery Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Adobe"
     },
@@ -22541,6 +22737,20 @@
       "vendor": "WordPress"
     },
     {
+      "cve": "CVE-2026-120017",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2026-120017",
+      "product": "NetWeaver AS ABAP and ABAP Platform",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "SAP NetWeaver AS ABAP and ABAP Platform contain an improper verification of cryptographic signature vulnerability that, under certain configurations, could allow an unauthenticated attacker to bypass authentication and i",
+      "title": "SAP NetWeaver AS ABAP and ABAP Platform Improper Verification of Cryptographic Signature Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "SAP"
+    },
+    {
       "cve": "CVE-2026-120705",
       "due_date": "2026-11-30",
       "id": "cisa-kev:CVE-2026-120705",
@@ -22721,6 +22931,20 @@
       "title": "Apache Roller Deserialization of Untrusted Data Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Apache"
+    },
+    {
+      "cve": "CVE-2026-131524",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2026-131524",
+      "product": "Secure Firewall Adaptive Security Appliance (ASA) Software and Secure Firewall Threat Defense (FTD) Software",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Cisco Secure Firewall ASA Software and Secure Firewall FTD Software contain a heap-based buffer overflow vulnerability that could allow an unauthenticated, remote attacker to execute arbitrary code on an affected device.",
+      "title": "Cisco Secure Firewall Adaptive Security Appliance (ASA) Software and Secure Firewall Threat Defense (FTD) Software Heap-based Buffer Overflow Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Cisco"
     },
     {
       "cve": "CVE-2026-131530",
@@ -22975,6 +23199,20 @@
       "vendor": "ONLYOFFICE"
     },
     {
+      "cve": "CVE-2026-142383",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2026-142383",
+      "product": "FortiWeb",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Fortinet FortiWeb contains a path traversal vulnerability in the GUI that may allow an unauthenticated remote attacker to bypass authentication and execute requests as an administrator.",
+      "title": "Fortinet FortiWeb Path Traversal Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Fortinet"
+    },
+    {
       "cve": "CVE-2026-142748",
       "due_date": "2026-12-12",
       "id": "cisa-kev:CVE-2026-142748",
@@ -23013,6 +23251,20 @@
       "source_kind": "KNOWN_EXPLOITED",
       "summary": "Microsoft Exchange Server contains an improper neutralization of input during web page generation vulnerability in Outlook on the web. An unauthenticated attacker can send a specially crafted email that, when viewed by a",
       "title": "Microsoft Exchange Server Improper Neutralization of Input During Web Page Generation (Cross-site Scripting) Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Microsoft"
+    },
+    {
+      "cve": "CVE-2026-145705",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2026-145705",
+      "product": "Windows",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Microsoft Windows contains an out-of-bounds read vulnerability in HTTP.sys that allows an unauthenticated remote attacker to disclose sensitive memory by sending crafted HTTP requests.",
+      "title": "Microsoft Windows Out-of-bounds Read Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Microsoft"
     },
@@ -24081,6 +24333,20 @@
       "vendor": "Microsoft"
     },
     {
+      "cve": "CVE-2026-41225",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2026-41225",
+      "product": "BIG-IP",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "F5 BIG-IP contains an incorrect use of privileged APIs vulnerability in iControl REST that could allow a highly privileged, authenticated attacker with at least the Manager role to create configuration objects that run a",
+      "title": "F5 BIG-IP Incorrect Use of Privileged APIs Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "F5"
+    },
+    {
       "cve": "CVE-2026-41709",
       "due_date": "2026-11-11",
       "id": "cisa-kev:CVE-2026-41709",
@@ -24597,6 +24863,34 @@
       "title": "Balbooa Forms Unrestricted Upload of File with Dangerous Type Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Balbooa"
+    },
+    {
+      "cve": "CVE-2026-58072",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2026-58072",
+      "product": "Service Provider Console",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Veeam Service Provider Console contains a path traversal vulnerability that could allow an attacker to write arbitrary files to the management server, potentially resulting in remote code execution.",
+      "title": "Veeam Service Provider Console Path Traversal Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Veeam"
+    },
+    {
+      "cve": "CVE-2026-58073",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2026-58073",
+      "product": "Service Provider Console",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Veeam Service Provider Console contains an authentication bypass using an alternate path or channel vulnerability that could allow an unauthenticated attacker to impersonate a managed agent and obtain that agent’s creden",
+      "title": "Veeam Service Provider Console Authentication Bypass Using an Alternate Path or Channel Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Veeam"
     },
     {
       "cve": "CVE-2026-58644",
@@ -25285,6 +25579,20 @@
       "vendor": "N-able"
     },
     {
+      "cve": "CVE-2026-86934",
+      "due_date": "2026-12-19",
+      "id": "cisa-kev:CVE-2026-86934",
+      "product": "FileMaker Server",
+      "published": "2026-12-16",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Claris FileMaker Server contains an authorization bypass vulnerability that could allow a request containing an extended privilege header to bypass the disabled Custom Web Publishing with XML setting and access the XML W",
+      "title": "Claris FileMaker Server Authorization Bypass Through User-Controlled Key Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Claris"
+    },
+    {
       "cve": "CVE-2026-86950",
       "due_date": "2026-10-13",
       "id": "cisa-kev:CVE-2026-86950",
@@ -25760,5 +26068,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-15T19:49:01+00:00"
+  "updated_utc": "2026-12-16T21:21:21+00:00"
 }
