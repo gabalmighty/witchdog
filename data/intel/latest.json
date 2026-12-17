@@ -23297,6 +23297,20 @@
       "vendor": "Fortinet"
     },
     {
+      "cve": "CVE-2026-151754",
+      "due_date": "2026-12-20",
+      "id": "cisa-kev:CVE-2026-151754",
+      "product": "Email Security Gateway (ESG)",
+      "published": "2026-12-17",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Barracuda Email Security Gateway (ESG) contains an OS command injection vulnerability that allows an unauthenticated remote attacker with access to the web interface to execute arbitrary operating system commands. Succes",
+      "title": "Barracuda Email Security Gateway OS Command Injection Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Barracuda Networks"
+    },
+    {
       "cve": "CVE-2026-15409",
       "due_date": "2026-07-17",
       "id": "cisa-kev:CVE-2026-15409",
@@ -23323,6 +23337,20 @@
       "title": "SonicWall SMA1000 Appliances Code Injection Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "SonicWall"
+    },
+    {
+      "cve": "CVE-2026-154269",
+      "due_date": "2026-12-20",
+      "id": "cisa-kev:CVE-2026-154269",
+      "product": "Core",
+      "published": "2026-12-17",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Drupal Core contains a missing authorization vulnerability in the JSON:API component that does not sufficiently enforce access restrictions on certain data and values. An unauthenticated remote attacker could exploit thi",
+      "title": "Drupal Core Missing Authorization Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Drupal"
     },
     {
       "cve": "CVE-2026-1603",
@@ -26000,6 +26028,15 @@
       "url": "https://radar.cloudflare.com/zero-wire/node2shell"
     },
     {
+      "id": "zero-wire:php-december-2026-security-release@2026-12-17",
+      "published": "Thu, 17 Dec 2026 00:00:00 GMT",
+      "source": "cloudflare-zero-wire",
+      "source_kind": "CURATED_NEWS_NOT_PATCH_AUTHORITY",
+      "summary": "Prioritize patching. Cloudflare released a WAF rule for CVE-2026-150728 in the Managed Ruleset, and confirmed that five existing SQL injection rules block CVE-2026-151070. Upgrade PHP to 8.2.37, 8.3.38, 8.4.29, 8.5.14 or",
+      "title": "PHP fixes gb18030 SQL injection and Apache module use-after-free in December 2026 release",
+      "url": "https://radar.cloudflare.com/zero-wire/php-december-2026-security-release"
+    },
+    {
       "id": "zero-wire:php-november-2026-security-release-phpaftershell@2026-11-19",
       "published": "Thu, 19 Nov 2026 00:00:00 GMT",
       "source": "cloudflare-zero-wire",
@@ -26068,5 +26105,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-16T21:21:21+00:00"
+  "updated_utc": "2026-12-17T18:01:48+00:00"
 }
