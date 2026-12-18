@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source": "https://api.github.com/advisories",
-  "collected_at": "2026-12-17T18:01:48.900027Z",
+  "collected_at": "2026-12-18T05:49:42.426150Z",
   "packages": [
     "ws"
   ],

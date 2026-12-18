@@ -23003,6 +23003,20 @@
       "vendor": "Optimizely"
     },
     {
+      "cve": "CVE-2026-133146",
+      "due_date": "2026-12-20",
+      "id": "cisa-kev:CVE-2026-133146",
+      "product": "PingAM",
+      "published": "2026-12-17",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Ping Identity PingAM contains an incomplete list of disallowed inputs vulnerability that could allow an attacker to register a username matching a reserved identity and gain temporary, unintended elevated access. The iss",
+      "title": "Ping Identity PingAM Incomplete List of Disallowed Inputs Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Ping Identity"
+    },
+    {
       "cve": "CVE-2026-133275",
       "due_date": "2026-11-28",
       "id": "cisa-kev:CVE-2026-133275",
@@ -26105,5 +26119,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-17T18:01:48+00:00"
+  "updated_utc": "2026-12-18T05:49:41+00:00"
 }
