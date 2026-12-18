@@ -26033,6 +26033,15 @@
       "url": "https://radar.cloudflare.com/zero-wire/nginx2root"
     },
     {
+      "id": "zero-wire:node-js-26-json-parse-memory-corruption@2026-12-17",
+      "published": "Thu, 17 Dec 2026 00:00:00 GMT",
+      "source": "cloudflare-zero-wire",
+      "source_kind": "CURATED_NEWS_NOT_PATCH_AUTHORITY",
+      "summary": "Prioritize patching. Node.js released 26.15.1 and published its security advisory. Upgrade Node.js 26 to 26.15.1 or later, rebuild containers from updated base images, and restart every Node.js process so it runs the fix",
+      "title": "Node.js 26 JSON.parse() memory corruption lets remote attackers crash apps or run code",
+      "url": "https://radar.cloudflare.com/zero-wire/node-js-26-json-parse-memory-corruption"
+    },
+    {
       "id": "zero-wire:node2shell@2026-10-25",
       "published": "Sun, 25 Oct 2026 00:00:00 GMT",
       "source": "cloudflare-zero-wire",
@@ -26119,5 +26128,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-18T05:49:41+00:00"
+  "updated_utc": "2026-12-18T17:50:51+00:00"
 }
