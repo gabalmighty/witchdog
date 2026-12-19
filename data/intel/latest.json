@@ -23297,6 +23297,76 @@
       "vendor": "F5"
     },
     {
+      "cve": "CVE-2026-146857",
+      "due_date": "2026-12-21",
+      "id": "cisa-kev:CVE-2026-146857",
+      "product": "MiCollab",
+      "published": "2026-12-18",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Mitel MiCollab contains a SQL injection vulnerability in the Audio, Web and Video Conferencing (AWV) component that could allow an authenticated remote attacker with administrative privileges to conduct a SQL injection a",
+      "title": "Mitel MiCollab SQL Injection Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Mitel"
+    },
+    {
+      "cve": "CVE-2026-146859",
+      "due_date": "2026-12-21",
+      "id": "cisa-kev:CVE-2026-146859",
+      "product": "MiCollab",
+      "published": "2026-12-18",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Mitel MiCollab contains an OS command injection vulnerability in the Audio, Web and Video Conferencing (AWV) component that could allow an authenticated remote attacker with administrative privileges to execute arbitrary",
+      "title": "Mitel MiCollab OS Command Injection Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Mitel"
+    },
+    {
+      "cve": "CVE-2026-146868",
+      "due_date": "2026-12-21",
+      "id": "cisa-kev:CVE-2026-146868",
+      "product": "MiCollab and MiVoice",
+      "published": "2026-12-18",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Mitel MiCollab and MiVoice Business Solution Virtual Instance (MiVB SVI) contain an unrestricted upload of file with dangerous type vulnerability in the MiCollab Client Service component that could allow an authenticated",
+      "title": "Mitel MiCollab and MiVoice Unrestricted Upload of File with Dangerous Type Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Mitel"
+    },
+    {
+      "cve": "CVE-2026-146879",
+      "due_date": "2026-12-21",
+      "id": "cisa-kev:CVE-2026-146879",
+      "product": "MiCollab",
+      "published": "2026-12-18",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Mitel MiCollab contains a use of hard-coded credentials vulnerability in the Audio, Web and Video Conferencing (AWV) component that could allow an unauthenticated remote attacker to gain unauthorized access to conferenci",
+      "title": "Mitel MiCollab Use of Hard-coded Credentials Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Mitel"
+    },
+    {
+      "cve": "CVE-2026-146888",
+      "due_date": "2026-12-21",
+      "id": "cisa-kev:CVE-2026-146888",
+      "product": "MiCollab",
+      "published": "2026-12-18",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Mitel MiCollab contains an OS command injection vulnerability that could allow an unauthenticated remote attacker to execute arbitrary commands on the affected system due to insufficient validation of attacker-controlled",
+      "title": "Mitel MiCollab OS Command Injection Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Mitel"
+    },
+    {
       "cve": "CVE-2026-147577",
       "due_date": "2026-12-13",
       "id": "cisa-kev:CVE-2026-147577",
@@ -23323,6 +23393,34 @@
       "title": "Barracuda Email Security Gateway OS Command Injection Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Barracuda Networks"
+    },
+    {
+      "cve": "CVE-2026-152070",
+      "due_date": "2027-01-01",
+      "id": "cisa-kev:CVE-2026-152070",
+      "product": "Acronis Backup",
+      "published": "2026-12-18",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Acronis Backup plugin for cPanel & WHM contains an improper authorization vulnerability in the system log collectioon that allows for local privilege escalation.",
+      "title": "Acronis Backup Improper Authorization Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Acronis"
+    },
+    {
+      "cve": "CVE-2026-152079",
+      "due_date": "2027-01-01",
+      "id": "cisa-kev:CVE-2026-152079",
+      "product": "Acronis Backup",
+      "published": "2026-12-18",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Acronis Backup plugin for cPanel & WHM contains an OS command injection vulnerability that allows for local privilege escalation.",
+      "title": "Acronis Backup OS Command Injection Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Acronis"
     },
     {
       "cve": "CVE-2026-15409",
@@ -23365,6 +23463,48 @@
       "title": "Drupal Core Missing Authorization Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Drupal"
+    },
+    {
+      "cve": "CVE-2026-155111",
+      "due_date": "2026-12-21",
+      "id": "cisa-kev:CVE-2026-155111",
+      "product": "MiCollab",
+      "published": "2026-12-18",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Mitel MiCollab contains an initialization of a resource with an insecure default vulnerability in the Audio, Web and Video Conferencing (AWV) component that could allow an unauthenticated attacker to execute pre-staged m",
+      "title": "Mitel MiCollab Initialization of a Resource with an Insecure Default Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Mitel"
+    },
+    {
+      "cve": "CVE-2026-155112",
+      "due_date": "2026-12-21",
+      "id": "cisa-kev:CVE-2026-155112",
+      "product": "MiCollab",
+      "published": "2026-12-18",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Mitel MiCollab contains an OS command injection vulnerability in the Audio, Web and Video Conferencing (AWV) component that could allow an authenticated attacker to execute arbitrary commands within the context of the sy",
+      "title": "Mitel MiCollab OS Command Injection Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Mitel"
+    },
+    {
+      "cve": "CVE-2026-155117",
+      "due_date": "2026-12-21",
+      "id": "cisa-kev:CVE-2026-155117",
+      "product": "MiCollab",
+      "published": "2026-12-18",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Mitel MiCollab contains an untrusted search path vulnerability in the NuPoint Unified Messaging (NPM) component that could allow an authenticated local attacker to execute arbitrary commands with elevated privileges due ",
+      "title": "Mitel MiCollab Untrusted Search Path Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Mitel"
     },
     {
       "cve": "CVE-2026-1603",
@@ -25369,34 +25509,6 @@
       "vendor": "Cisco"
     },
     {
-      "cve": "CVE-2026-80325",
-      "due_date": "2026-12-07",
-      "id": "cisa-kev:CVE-2026-80325",
-      "product": "PingIDM",
-      "published": "2026-12-04",
-      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
-      "source": "cisa-kev",
-      "source_kind": "KNOWN_EXPLOITED",
-      "summary": "Ping Identity PingIDM contains an incorrect permission assignment for critical resource vulnerability that allows an authenticated user to use policy object validation to execute arbitrary scripts on the IDM server. This",
-      "title": "Ping Identity PingIDM Incorrect Permission Assignment for Critical Resource Vulnerability",
-      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
-      "vendor": "Ping Identity"
-    },
-    {
-      "cve": "CVE-2026-80326",
-      "due_date": "2026-12-07",
-      "id": "cisa-kev:CVE-2026-80326",
-      "product": "PingIDM",
-      "published": "2026-12-04",
-      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
-      "source": "cisa-kev",
-      "source_kind": "KNOWN_EXPLOITED",
-      "summary": "Ping Identity PingIDM contains an improper preservation of permissions vulnerability that allows a lower privileged user to bypass field-level access controls through managed object copying. This could allow a user to ob",
-      "title": "Ping Identity PingIDM Improper Preservation of Permissions Vulnerability",
-      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
-      "vendor": "Ping Identity"
-    },
-    {
       "cve": "CVE-2026-8037",
       "due_date": "2026-08-10",
       "id": "cisa-kev:CVE-2026-8037",
@@ -26033,11 +26145,11 @@
       "url": "https://radar.cloudflare.com/zero-wire/nginx2root"
     },
     {
-      "id": "zero-wire:node-js-26-json-parse-memory-corruption@2026-12-17",
-      "published": "Thu, 17 Dec 2026 00:00:00 GMT",
+      "id": "zero-wire:node-js-26-json-parse-memory-corruption@2026-12-18",
+      "published": "Fri, 18 Dec 2026 00:00:00 GMT",
       "source": "cloudflare-zero-wire",
       "source_kind": "CURATED_NEWS_NOT_PATCH_AUTHORITY",
-      "summary": "Prioritize patching. Node.js released 26.15.1 and published its security advisory. Upgrade Node.js 26 to 26.15.1 or later, rebuild containers from updated base images, and restart every Node.js process so it runs the fix",
+      "summary": "Prioritize patching. Cloudflare released two WAF rules for CVE-2026-143945 in the Managed Ruleset. Upgrade Node.js 26 to 26.15.1 or later, rebuild containers from updated base images, and restart every Node.js process so",
       "title": "Node.js 26 JSON.parse() memory corruption lets remote attackers crash apps or run code",
       "url": "https://radar.cloudflare.com/zero-wire/node-js-26-json-parse-memory-corruption"
     },
@@ -26051,11 +26163,11 @@
       "url": "https://radar.cloudflare.com/zero-wire/node2shell"
     },
     {
-      "id": "zero-wire:php-december-2026-security-release@2026-12-17",
-      "published": "Thu, 17 Dec 2026 00:00:00 GMT",
+      "id": "zero-wire:php-december-2026-security-release@2026-12-18",
+      "published": "Fri, 18 Dec 2026 00:00:00 GMT",
       "source": "cloudflare-zero-wire",
       "source_kind": "CURATED_NEWS_NOT_PATCH_AUTHORITY",
-      "summary": "Prioritize patching. Cloudflare released a WAF rule for CVE-2026-150728 in the Managed Ruleset, and confirmed that five existing SQL injection rules block CVE-2026-151070. Upgrade PHP to 8.2.37, 8.3.38, 8.4.29, 8.5.14 or",
+      "summary": "Prioritize patching. Cloudflare added the CVE-2026-150728 rule to the Free Ruleset and renamed it to reference the CVE. Upgrade PHP to 8.2.37, 8.3.38, 8.4.29, 8.5.14 or 8.6.1 and restart workers. Until then, reduce expos",
       "title": "PHP fixes gb18030 SQL injection and Apache module use-after-free in December 2026 release",
       "url": "https://radar.cloudflare.com/zero-wire/php-december-2026-security-release"
     },
@@ -26128,5 +26240,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-18T17:50:51+00:00"
+  "updated_utc": "2026-12-19T05:39:57+00:00"
 }
