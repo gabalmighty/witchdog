@@ -22877,6 +22877,20 @@
       "vendor": "Google"
     },
     {
+      "cve": "CVE-2026-125615",
+      "due_date": "2026-12-26",
+      "id": "cisa-kev:CVE-2026-125615",
+      "product": "Movable Type",
+      "published": "2026-12-23",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Six Apart Movable Type contains an OS command injection vulnerability in mt-wizard.cgi that allows an unauthenticated remote attacker to execute arbitrary operating system commands by sending a specially crafted request.",
+      "title": "Six Apart Movable Type OS Command Injection Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Six Apart"
+    },
+    {
       "cve": "CVE-2026-12569",
       "due_date": "2026-06-28",
       "id": "cisa-kev:CVE-2026-12569",
@@ -23269,6 +23283,20 @@
       "vendor": "F5"
     },
     {
+      "cve": "CVE-2026-144980",
+      "due_date": "2026-12-26",
+      "id": "cisa-kev:CVE-2026-144980",
+      "product": "Movable Type",
+      "published": "2026-12-23",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Six Apart Movable Type contains an observable discrepancy vulnerability in its Data API that allows a remote, unauthenticated attacker to obtain sensitive information through list endpoints.",
+      "title": "Six Apart Movable Type Observable Discrepancy Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Six Apart"
+    },
+    {
       "cve": "CVE-2026-145459",
       "due_date": "2026-12-25",
       "id": "cisa-kev:CVE-2026-145459",
@@ -23533,6 +23561,34 @@
       "title": "Mitel MiCollab Untrusted Search Path Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Mitel"
+    },
+    {
+      "cve": "CVE-2026-156441",
+      "due_date": "2026-12-26",
+      "id": "cisa-kev:CVE-2026-156441",
+      "product": "CatDV",
+      "published": "2026-12-23",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Quantum CatDV Server contains a missing authentication for critical function vulnerability that allows a remote unauthenticated attacker to create a user account, including an administrator account, and use the account t",
+      "title": "Quantum CatDV Server Missing Authentication for Critical Function Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Quantum"
+    },
+    {
+      "cve": "CVE-2026-156442",
+      "due_date": "2026-12-26",
+      "id": "cisa-kev:CVE-2026-156442",
+      "product": "CatDV",
+      "published": "2026-12-23",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Quantum CatDV Server contains an improper neutralization of special elements used in an SQL command vulnerability that allows a highly privileged authenticated user to impact application confidentiality and integrity ove",
+      "title": "Quantum CatDV Server Improper Neutralization of Special Elements used in an SQL Command Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Quantum"
     },
     {
       "cve": "CVE-2026-1603",
@@ -26268,5 +26324,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-22T19:35:17+00:00"
+  "updated_utc": "2026-12-23T19:15:18+00:00"
 }
