@@ -1,9 +1,9 @@
 {
   "bundle": "witchdog-intel",
   "counts": {
-    "advisories": 1883,
-    "epss_scores": 1863,
-    "kev": 1863,
+    "advisories": 1887,
+    "epss_scores": 1867,
+    "kev": 1867,
     "npm_ranges": 20,
     "zero_wire": 20
   },
@@ -13,18 +13,18 @@
       "size": 4167
     },
     "data/intel/epss.json": {
-      "sha256": "f7bde637b88a3485b3b6ffc8a59d67a2be486dc27f4f5fae60428267ac9c5a12",
-      "size": 235715
+      "sha256": "d32ea736efb32d15c4d01288daa796f19a5aa95c754366e75c37e2116b7d8f36",
+      "size": 236239
     },
     "data/intel/latest.json": {
-      "sha256": "6a0d1b09d86e116764d8a7ad639d7b937750a6313d0d388668d81c7d719830ec",
-      "size": 1437466
+      "sha256": "823913357c607d9ac377c33e91d805c53e08ed93e59d5a6b1151f6b3b8e80ed5",
+      "size": 1441206
     },
     "data/intel/npm-advisories.json": {
-      "sha256": "9757b215a9093f30384ee7a420aaf08a20c65f4e68715498cdfdea25817b0f89",
+      "sha256": "8046f437ddb41343aaca15b9481276171a108951b12b2edb7b43ed45e6f29cb2",
       "size": 5247
     }
   },
-  "issued_utc": "2026-12-22T19:35:20+00:00",
+  "issued_utc": "2026-12-23T19:15:20+00:00",
   "schema_version": 1
 }
