@@ -8513,6 +8513,20 @@
       "vendor": "Sophos"
     },
     {
+      "cve": "CVE-2020-15175",
+      "due_date": "2027-01-01",
+      "id": "cisa-kev:CVE-2020-15175",
+      "product": "GLPI",
+      "published": "2026-12-29",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Teclib GLPI contains a files or directories accessible to external parties vulnerability in the pluginimage.send.php endpoint. An unauthenticated remote attacker can submit crafted parameters that remove the .htaccess fi",
+      "title": "Teclib GLPI Files or Directories Accessible to External Parties Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "GLPI Project / Teclib"
+    },
+    {
       "cve": "CVE-2020-15415",
       "due_date": "2024-10-21",
       "id": "cisa-kev:CVE-2020-15415",
@@ -23451,6 +23465,20 @@
       "vendor": "Fortinet"
     },
     {
+      "cve": "CVE-2026-149358",
+      "due_date": "2027-01-01",
+      "id": "cisa-kev:CVE-2026-149358",
+      "product": "boss Supervisors",
+      "published": "2026-12-29",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "CAREL boss supervisors contain a use of weak credentials vulnerability that allows a remote attacker with access to the web management interface to use predictable credentials for a built-in privileged account. Successfu",
+      "title": "CAREL boss Supervisors Use of Weak Credentials Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "CAREL"
+    },
+    {
       "cve": "CVE-2026-151754",
       "due_date": "2026-12-20",
       "id": "cisa-kev:CVE-2026-151754",
@@ -23645,6 +23673,20 @@
       "title": "Ivanti Endpoint Manager (EPM) Authentication Bypass Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Ivanti"
+    },
+    {
+      "cve": "CVE-2026-161211",
+      "due_date": "2027-01-01",
+      "id": "cisa-kev:CVE-2026-161211",
+      "product": "Nu.Validator",
+      "published": "2026-12-29",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Validator Nu.Validator contains an improper control of generation of code vulnerability which can allow an unauthenticated remote attacker to supply a malicious schema to an affected checker web service, which can result",
+      "title": "Validator Nu.Validator Improper Control of Generation of Code Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Validator"
     },
     {
       "cve": "CVE-2026-16232",
@@ -25003,6 +25045,20 @@
       "title": "Check Point Security Gateway Improper Authentication Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Check Point"
+    },
+    {
+      "cve": "CVE-2026-52728",
+      "due_date": "2027-01-01",
+      "id": "cisa-kev:CVE-2026-52728",
+      "product": "GenericObject",
+      "published": "2026-12-29",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "pluginsGLPI GenericObject contains an improper control of generation of code vulnerability in object-type name handling. An authenticated user with permission to update GenericObject object types can inject PHP code into",
+      "title": "pluginsGLPI GenericObject Improper Control of Generation of Code Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "pluginsGLPI"
     },
     {
       "cve": "CVE-2026-5281",
@@ -26366,5 +26422,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-28T22:54:02+00:00"
+  "updated_utc": "2026-12-29T20:23:37+00:00"
 }
