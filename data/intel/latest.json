@@ -22527,6 +22527,34 @@
       "vendor": "EG Secure Solutions"
     },
     {
+      "cve": "CVE-2026-107101",
+      "due_date": "2027-01-02",
+      "id": "cisa-kev:CVE-2026-107101",
+      "product": "Trellix HX Console",
+      "published": "2026-12-30",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Trellix HX Console contains an authentication bypass by spoofing vulnerability caused by improper Host header validation. An unauthenticated remote attacker can inject a crafted Host header to bypass authentication and g",
+      "title": "Trellix HX Console Authentication Bypass by Spoofing Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Trellix"
+    },
+    {
+      "cve": "CVE-2026-107105",
+      "due_date": "2027-01-02",
+      "id": "cisa-kev:CVE-2026-107105",
+      "product": "Trellix HX Console",
+      "published": "2026-12-30",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Trellix HX Console contains an authentication bypass using an alternate path or channel vulnerability. An unauthenticated remote attacker with network access to an affected HX Console may send specially crafted data to b",
+      "title": "Trellix HX Console Authentication Bypass Using an Alternate Path or Channel Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Trellix"
+    },
+    {
       "cve": "CVE-2026-109618",
       "due_date": "2026-10-29",
       "id": "cisa-kev:CVE-2026-109618",
@@ -23157,6 +23185,20 @@
       "vendor": "Ivanti"
     },
     {
+      "cve": "CVE-2026-13403",
+      "due_date": "2027-01-02",
+      "id": "cisa-kev:CVE-2026-13403",
+      "product": "Trellix HX Console",
+      "published": "2026-12-30",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Trellix HX Console contains a server-side request forgery vulnerability in an unauthenticated PDF generation endpoint. An unauthenticated remote attacker can supply an arbitrary code query parameter that causes server-si",
+      "title": "Trellix HX Console Server-Side Request Forgery Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Trellix"
+    },
+    {
       "cve": "CVE-2026-134624",
       "due_date": "2026-11-26",
       "id": "cisa-kev:CVE-2026-134624",
@@ -23479,6 +23521,20 @@
       "vendor": "CAREL"
     },
     {
+      "cve": "CVE-2026-149566",
+      "due_date": "2027-01-02",
+      "id": "cisa-kev:CVE-2026-149566",
+      "product": "VMware vCenter",
+      "published": "2026-12-30",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Broadcom VMware vCenter contains an OS command injection vulnerability in the sendmail workflow that allows an authenticated attacker with administrative privileges and network access to execute arbitrary commands on vCe",
+      "title": "Broadcom VMware vCenter OS Command Injection Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Broadcom"
+    },
+    {
       "cve": "CVE-2026-151754",
       "due_date": "2026-12-20",
       "id": "cisa-kev:CVE-2026-151754",
@@ -23673,6 +23729,48 @@
       "title": "Ivanti Endpoint Manager (EPM) Authentication Bypass Vulnerability",
       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
       "vendor": "Ivanti"
+    },
+    {
+      "cve": "CVE-2026-160616",
+      "due_date": "2027-01-13",
+      "id": "cisa-kev:CVE-2026-160616",
+      "product": "PaperCut NG/MF",
+      "published": "2026-12-30",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "PaperCut NG/MF contains an insufficient granularity of access control vulnerability in an external API that allows an authenticated nonprivileged attacker to modify restricted configuration and security settings.",
+      "title": "PaperCut NG/MF Insufficient Granularity of Access Control Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "PaperCut"
+    },
+    {
+      "cve": "CVE-2026-160618",
+      "due_date": "2027-01-13",
+      "id": "cisa-kev:CVE-2026-160618",
+      "product": "NG/MF",
+      "published": "2026-12-30",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "PaperCut MF contains an external control of file name or path vulnerability that can allow a privileged attacker to write attacker-controlled content to locations writable by the Application Server account.",
+      "title": "PaperCut MF External Control of File Name or Path Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "PaperCut"
+    },
+    {
+      "cve": "CVE-2026-160619",
+      "due_date": "2027-01-02",
+      "id": "cisa-kev:CVE-2026-160619",
+      "product": "MF",
+      "published": "2026-12-30",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "PaperCut MF contains a deserialization of untrusted data vulnerability that can allow an attacker able to place a crafted file in a sensitive location to execute arbitrary code with Application Server privileges.",
+      "title": "PaperCut MF Deserialization of Untrusted Data Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "PaperCut"
     },
     {
       "cve": "CVE-2026-161211",
@@ -26139,6 +26237,20 @@
       "vendor": "F5"
     },
     {
+      "cve": "CVE-2026-94182",
+      "due_date": "2027-01-02",
+      "id": "cisa-kev:CVE-2026-94182",
+      "product": "PaperCut NG/MF",
+      "published": "2026-12-30",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "PaperCut NG/MF contains a weak authentication vulnerability in its Release Station XML-RPC functionality that can allow an unauthenticated remote attacker to obtain a valid authentication token and access protected appli",
+      "title": "PaperCut NG/MF Weak Authentication Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "PaperCut"
+    },
+    {
       "cve": "CVE-2026-9586",
       "due_date": "2026-09-05",
       "id": "cisa-kev:CVE-2026-9586",
@@ -26422,5 +26534,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-29T20:23:37+00:00"
+  "updated_utc": "2026-12-30T21:00:15+00:00"
 }
