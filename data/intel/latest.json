@@ -23773,6 +23773,20 @@
       "vendor": "PaperCut"
     },
     {
+      "cve": "CVE-2026-160777",
+      "due_date": "2027-01-03",
+      "id": "cisa-kev:CVE-2026-160777",
+      "product": "HaloPSA",
+      "published": "2026-12-31",
+      "required_action": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see ",
+      "source": "cisa-kev",
+      "source_kind": "KNOWN_EXPLOITED",
+      "summary": "Halo Service Solutions HaloPSA contains an authentication bypass using an alternate path or channel vulnerability in the /api/Tickets endpoint that allows an unauthenticated attacker to access trusted ticket-import funct",
+      "title": "Halo Service Solutions HaloPSA Authentication Bypass Using an Alternate Path or Channel Vulnerability",
+      "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "vendor": "Halo Service Solutions"
+    },
+    {
       "cve": "CVE-2026-161211",
       "due_date": "2027-01-01",
       "id": "cisa-kev:CVE-2026-161211",
@@ -26534,5 +26548,5 @@
     "https://radar.cloudflare.com/zero-wire/feed",
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
   ],
-  "updated_utc": "2026-12-30T21:00:15+00:00"
+  "updated_utc": "2026-12-31T20:08:39+00:00"
 }
