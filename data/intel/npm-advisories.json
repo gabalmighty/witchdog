@@ -1,11 +1,51 @@
 {
   "schema_version": 1,
   "source": "https://api.github.com/advisories",
-  "collected_at": "2026-12-30T21:00:16.680103Z",
+  "collected_at": "2026-12-31T20:08:40.324789Z",
   "packages": [
     "ws"
   ],
   "advisories": [
+    {
+      "ghsa": "GHSA-25qv-j4h4-x525",
+      "cve": "CVE-2026-162251",
+      "package": "ws",
+      "range": ">= 2.0.0, < 5.2.10",
+      "fixed": "5.2.10",
+      "severity": "high",
+      "updated": "2026-12-31T00:19:37Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-25qv-j4h4-x525",
+      "cve": "CVE-2026-162251",
+      "package": "ws",
+      "range": ">= 6.0.0, < 6.2.9",
+      "fixed": "6.2.9",
+      "severity": "high",
+      "updated": "2026-12-31T00:19:37Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-25qv-j4h4-x525",
+      "cve": "CVE-2026-162251",
+      "package": "ws",
+      "range": ">= 7.0.0, < 7.5.16",
+      "fixed": "7.5.16",
+      "severity": "high",
+      "updated": "2026-12-31T00:19:37Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-25qv-j4h4-x525",
+      "cve": "CVE-2026-162251",
+      "package": "ws",
+      "range": ">= 8.0.0, < 8.23.4",
+      "fixed": "8.23.4",
+      "severity": "high",
+      "updated": "2026-12-31T00:19:37Z",
+      "withdrawn": null
+    },
     {
       "ghsa": "GHSA-2mhh-w6q8-5hxw",
       "cve": "CVE-2016-10518",
@@ -167,6 +207,46 @@
       "withdrawn": null
     },
     {
+      "ghsa": "GHSA-8862-65x6-997w",
+      "cve": "CVE-2026-162250",
+      "package": "ws",
+      "range": ">= 2.0.0, < 5.2.10",
+      "fixed": "5.2.10",
+      "severity": "high",
+      "updated": "2026-12-31T00:23:14Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-8862-65x6-997w",
+      "cve": "CVE-2026-162250",
+      "package": "ws",
+      "range": ">= 6.0.0, < 6.2.9",
+      "fixed": "6.2.9",
+      "severity": "high",
+      "updated": "2026-12-31T00:23:14Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-8862-65x6-997w",
+      "cve": "CVE-2026-162250",
+      "package": "ws",
+      "range": ">= 7.0.0, < 7.5.16",
+      "fixed": "7.5.16",
+      "severity": "high",
+      "updated": "2026-12-31T00:23:14Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-8862-65x6-997w",
+      "cve": "CVE-2026-162250",
+      "package": "ws",
+      "range": ">= 8.0.0, < 8.23.4",
+      "fixed": "8.23.4",
+      "severity": "high",
+      "updated": "2026-12-31T00:23:14Z",
+      "withdrawn": null
+    },
+    {
       "ghsa": "GHSA-96hv-2xvq-fx4p",
       "cve": "CVE-2026-48779",
       "package": "ws",
@@ -204,6 +284,86 @@
       "fixed": "8.21.0",
       "severity": "high",
       "updated": "2026-07-13T15:31:39Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-rx28-c24h-x234",
+      "cve": "CVE-2026-162253",
+      "package": "ws",
+      "range": "< 5.2.9",
+      "fixed": "5.2.9",
+      "severity": "high",
+      "updated": "2026-12-30T21:10:54Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-rx28-c24h-x234",
+      "cve": "CVE-2026-162253",
+      "package": "ws",
+      "range": ">= 6.0.0, < 6.2.8",
+      "fixed": "6.2.8",
+      "severity": "high",
+      "updated": "2026-12-30T21:10:54Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-rx28-c24h-x234",
+      "cve": "CVE-2026-162253",
+      "package": "ws",
+      "range": ">= 7.0.0, < 7.5.15",
+      "fixed": "7.5.15",
+      "severity": "high",
+      "updated": "2026-12-30T21:10:54Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-rx28-c24h-x234",
+      "cve": "CVE-2026-162253",
+      "package": "ws",
+      "range": ">= 8.0.0, < 8.23.2",
+      "fixed": "8.23.2",
+      "severity": "high",
+      "updated": "2026-12-30T21:10:54Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-w7p6-25gg-jppr",
+      "cve": "CVE-2026-162252",
+      "package": "ws",
+      "range": ">= 5.0.0, < 5.2.9",
+      "fixed": "5.2.9",
+      "severity": "high",
+      "updated": "2026-12-30T21:17:45Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-w7p6-25gg-jppr",
+      "cve": "CVE-2026-162252",
+      "package": "ws",
+      "range": ">= 6.0.0, < 6.2.8",
+      "fixed": "6.2.8",
+      "severity": "high",
+      "updated": "2026-12-30T21:17:45Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-w7p6-25gg-jppr",
+      "cve": "CVE-2026-162252",
+      "package": "ws",
+      "range": ">= 7.0.0, < 7.5.15",
+      "fixed": "7.5.15",
+      "severity": "high",
+      "updated": "2026-12-30T21:17:45Z",
+      "withdrawn": null
+    },
+    {
+      "ghsa": "GHSA-w7p6-25gg-jppr",
+      "cve": "CVE-2026-162252",
+      "package": "ws",
+      "range": ">= 8.0.0, < 8.23.2",
+      "fixed": "8.23.2",
+      "severity": "high",
+      "updated": "2026-12-30T21:17:45Z",
       "withdrawn": null
     }
   ]
